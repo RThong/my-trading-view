@@ -1,7 +1,6 @@
 // 「AI」视角各 regime tab 的 ChartDoc(合进 pages/regimeDims 的 REGIME_DOCS)。
 import type { RegimeDocs } from '../../views/regime/regimeChart.hooks';
 import { curveHistoryDoc } from '../curveHistory';
-import { AI_CDS } from '../../../shared/rateCurveDefs';
 
 // compute dim 四条 GPU 指数共用的署名(License 要求),四格各写一遍会改一处漏一处。
 const CGI_ATTRIBUTION = '数据:Computable(getcomputable.com),公开 REST 无需鉴权,CC BY-NC 4.0。';
@@ -113,19 +112,18 @@ export const AI_DOCS = {
       },
     ],
   },
-  // 默认显示 core 的 7 家(与服务端 AI_CDS 的 core 同一份名单:core 缺失会让每日 job 告警);
-  // Broadcom / Dell / Intel 较次要,CoreWeave(~1000bp)/ SpaceX(~200bp)/ 软银(~500bp)量级会把其余几家压扁,在图例里按需点开
+  // 默认显示用户挑的 5 家(2026-11-27 定);与服务端 AI_CDS 的 core(缺失告警名单)无关,其余在图例里按需点开
   aiCds: curveHistoryDoc({
     family: 'cds',
-    shown: AI_CDS.filter((c) => c.core).map((c) => c.name),
+    shown: ['Oracle', 'Nvidia', 'Intel', 'CoreWeave', 'SoftBank (JPY)'],
     desc: [
       '定义:AI 资本开支巨头 + 甲骨文 + 新云 CoreWeave + SpaceX 的 5Y 单名 CDS 利差(bp)时间走势。',
       '数据:ICE Clear Credit 免费 EOD 结算价,由合约价按标准 CDS 定价(回收率 40%、违约强度恒定)反解成约定 spread,约 ±10~15bp(CoreWeave 为 500bp 票息档)。',
       '利差越高 = 市场定价的违约风险越大;甲骨文因 AI 举债显著高于同类,是 AI 信用风险风向标。',
       '更早的历史(ICE 2026-07-24 起才开始存;CoreWeave 2026-10-15、SpaceX 2026-10-20 起)用 DTCC 公开的成交价补:当天各笔成交的中位数,没成交的日子空着。只补成交够密的那段(之后每个月都至少 8 天有成交),所以各家起点不同:Oracle 2025-08 起,多数 2026 年初到年中起,Apple 不补。和 ICE 重叠期逐日对过,多数公司每天差 1bp 上下;CoreWeave 噪音明显大(约 1%)。',
-      'CoreWeave(默认隐藏,~1000bp 量级会压扁其余几家)= 租算力给巨头、自己举债买卡的新云,信贷型脆弱的前线。',
+      'CoreWeave(~1000bp 量级)= 租算力给巨头、自己举债买卡的新云,信贷型脆弱的前线。',
       'SpaceX(默认隐藏,~200bp 量级)= FT 报道 AI 对冲盘集中买 CDS 的七家之一。',
-      'SoftBank (JPY)(默认隐藏,~500bp 量级)= OpenAI / Stargate 背后的最大举债方。ICE 不清算日本名字,改用 DTCC 公开的成交价:当天各笔成交的中位数,没成交的日子空着(2026 年约六成工作日有点,2025 年约三成)。⚠️ 是日元计价合约(回收率 35%、日元利率换算):比同一家的美元 CDS 读数偏低,和美元那几家比水平时打个折扣,比走势不受影响。',
+      'SoftBank (JPY)(~500bp 量级)= OpenAI / Stargate 背后的最大举债方。ICE 不清算日本名字,改用 DTCC 公开的成交价:当天各笔成交的中位数,没成交的日子空着(2026 年约六成工作日有点,2025 年约三成)。⚠️ 是日元计价合约(回收率 35%、日元利率换算):比同一家的美元 CDS 读数偏低,和美元那几家比水平时打个折扣,比走势不受影响。',
       '纵轴从 0 起(对齐常见 CDS 图):高度比例 = 真实幅度,不被自动缩放放大。',
     ].join('\n'),
     zeroBase: true,

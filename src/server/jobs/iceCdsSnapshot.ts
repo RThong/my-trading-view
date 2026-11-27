@@ -12,7 +12,7 @@ const CDX_TICKERS = ['CDX_IG', 'CDX_HY'];
  * 存原始价(真值源);spread(bp)换算在读时做(见 yieldCurve 路由 cdsPriceToSpreadBp)。
  * 端点仅当日单快照、无历史 → 靠每天跑一次积累时间序列。幂等,同日重跑覆盖。
  * 同一轮顺带抓 CDX 北美 IG / HY 指数主力 → ICE_CDX_IG / ICE_CDX_HY(同样只有当天快照、漏一天补不回)。
- * missing = 缺失的 core 标的(默认展示的 7 家)+ 缺的 CDX(端点挂了带上原因),供 daily 决定 success/failed
+ * missing = 缺失的 core 标的(AI_CDS 里标 core 的 7 家)+ 缺的 CDX(端点挂了带上原因),供 daily 决定 success/failed
  * (failed 当天后续触发点会重跑)。两个端点互不挡:一边挂了另一边照常写;单名端点挂了写完 CDX 再抛。
  * 直接运行:bun run src/server/jobs/iceCdsSnapshot.ts
  */

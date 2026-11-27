@@ -77,7 +77,7 @@ describe('固定面板的 ChartDoc', () => {
     ['realHistory', ['5Y', '10Y', '30Y'], [['real30y', 'real10y']]],
     ['beiHistory', ['5Y', '10Y', '30Y'], [['bei10y', 'bei5y']]],
     ['jgbHistory', ['2Y', '10Y'], []],
-    ['aiCds', ['Oracle', 'Microsoft', 'Alphabet', 'Amazon', 'Apple', 'Nvidia', 'Meta'], []],
+    ['aiCds', ['Oracle', 'Nvidia', 'Intel', 'CoreWeave', 'SoftBank (JPY)'], []],
   ] as const)('%s:默认显示的期限、差值格的两条腿与 0 基线', (dim, shown, spreads) => {
     const [tenors, ...rest] = REGIME_DOCS[dim].panes;
     expect(tenors.layers.filter((l) => !l.hidden).map((l) => l.title)).toEqual([...shown]);

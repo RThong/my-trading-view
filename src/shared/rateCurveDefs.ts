@@ -82,8 +82,7 @@ export const CREDIT_TERM: { tenor: string; series: string }[] = [
 // AI 资本开支巨头 + 甲骨文 + 新云 CoreWeave + SpaceX 的单名 CDS(ICE Clear Credit 免费 EOD 结算价)。
 // ticker = ICE instrumentName 首段;name = 显示名(不依赖 ICE 里的 "Oracle Cop" 等错拼)。
 // 存库 series_id = ICE_CDS_{ticker}。顺序:焦点 Oracle 打头,其余按篮子排。
-// core = 前端默认展示的 7 家;缺任一即视为数据源异常(见 missingCoreCds)。
-// 注:前端「AI CDS」tab 默认显示的就是这份 core 名单(pages/ai/docs 直接读它)。
+// core = 缺任一即视为数据源异常(见 missingCoreCds);前端「AI CDS」默认显示哪几家另在 pages/ai/docs 写。
 // coupon 缺省 = 100bp(投资级惯例);高收益名只挂 500bp 合约,需单独给。
 // jpy = 不走 ICE:日元计价、来自 DTCC 成交披露,存库 series_id = DTCC_CDS_{ticker}(见 fetchers/dtccCds)。
 // 其余名字 ICE 开始存数之前的历史也由 DTCC 回填进 DTCC_CDS_{ticker},读时接在 ICE 前面(Apple 成交太稀,不回填)。
@@ -99,13 +98,13 @@ export const AI_CDS: { ticker: string; name: string; core?: boolean; coupon?: nu
   { ticker: 'INTC', name: 'Intel' },
   { ticker: 'METAPL', name: 'Meta', core: true },
   // 新云(租算力给巨头、自己举债买卡)= 信贷型脆弱的前线;2026-10-15 起才攒数。
-  // 非 core:利差 ~1000bp 量级,默认勾选会把其余几家压成一条线。
+  // 非 core:2026-10-15 起才攒数,缺数不该让 job failed。
   { ticker: 'COREWEI', name: 'CoreWeave', coupon: 500 },
   // FT 2026-10-20(大摩数据):AI 对冲盘集中买的七家 CDS 之一,其余六家上面都有。2026-10-20 起才攒数。
-  // 非 core:新挂的名,缺失不该让 job failed;~227bp 低于甲骨文,不压扁别的线,但默认勾选须与 core 名单一致,故不默认勾。
+  // 非 core:新挂的名,缺失不该让 job failed。
   { ticker: 'SPACEXP', name: 'SpaceX' },
   // AI 链上最大的举债方之一(OpenAI / Stargate)。ICE 没有日本名字 → DTCC 成交价,日元计价、成交稀(2026 年约六成工作日有点,2025 年约三成)。
   // 日元计价比同一家的美元 CDS 读数偏低(日本公司违约时日元大概率同时贬值),跟美元那几家比水平时要记着。
-  // 非 core:~500bp 量级会压扁其余几家;缺数不该让 ice_cds 告警(它自己一组 sbg_cds)。
+  // 非 core:缺数不该让 ice_cds 告警(它自己一组 sbg_cds)。
   { ticker: 'SBG', name: 'SoftBank (JPY)', jpy: true },
 ];
