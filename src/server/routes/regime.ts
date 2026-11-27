@@ -170,18 +170,11 @@ async function fetchFresh(prev: RegimeCached | undefined): Promise<{ value: Regi
   const RP_KEYS: SeriesKey[] = [
     'rpRotate',
     'rpKill',
-    'rpPeakQ',
-    'rpPeakX',
-    'rpPeakXPending',
-    'rpBottom',
-    'rpConfirm',
-    'rpLowA',
+    'rpNowRotate',
+    'rpNowKill',
+    'rpNowBottom',
     'rpLowACandidate',
-    'rpLowAGhost',
-    'rpLowBGhost',
-    'rpBottomGhost',
-    'rpKillGhost',
-    'rpLowB',
+    'rpAction',
     'rpLabel',
   ];
   // live/market 这次没拉到新的、回的是上一份 → 对应的对外键标「沿用上次」,整份结果只短缓存(见 complete)
@@ -959,8 +952,8 @@ async function fetchFresh(prev: RegimeCached | undefined): Promise<{ value: Regi
       xlpBars?.length && qqqBars?.length && raw.vixSpot && hy
         ? rotationSeries(close(qqqBars), close(xlpBars), raw.vixSpot, hy)
         : null;
-    // 不走 put:标注序列合法地可以为空(没有进行中的轮时「待定 ②」就没有点),空的照样写,
-    // 否则归 unavailable 会让整份结果永远不进缓存、还被 fillFromPrev 补回过期的待定线。只有输入缺了才整组算缺
+    // 不走 put:标注序列合法地可以为空(没有进行中的恐慌时「A 候选」就没有点),空的照样写,
+    // 否则归 unavailable 会让整份结果永远不进缓存、还被 fillFromPrev 补回过期的候选点。只有输入缺了才整组算缺
     RP_KEYS.forEach((k) => {
       if (rp) series[k] = rp[k as keyof typeof rp];
       else unavailable.push(k);

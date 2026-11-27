@@ -31,16 +31,11 @@ export function mergeSpans(xs: number[], barSpacing: number): Span[] {
 // 细带只占格子底部这么高(比例):够看出颜色,又压不住上面的线
 const STRIP_H = 0.06;
 
-// 细线模式(竖线图层的 line):每个日期一根 1px 竖线(实线 / 虚线),画在 K 线中心
-export type VLine = 'solid' | 'dash';
-const DASH: Record<VLine, number[]> = { solid: [], dash: [4, 3] };
-
 class DayBandRenderer implements IPrimitivePaneRenderer {
   constructor(
     private readonly spans: Span[],
     private readonly color: string,
     private readonly strip: boolean,
-    private readonly line?: { xs: number[]; style: VLine },
   ) {}
 
   draw(target: CanvasRenderingTarget2D): void {
@@ -48,19 +43,6 @@ class DayBandRenderer implements IPrimitivePaneRenderer {
     target.useMediaCoordinateSpace((scope: { context: CanvasRenderingContext2D; mediaSize: { height: number } }) => {
       const ctx = scope.context;
       const { height } = scope.mediaSize;
-      if (this.line) {
-        ctx.strokeStyle = this.color;
-        ctx.lineWidth = 1;
-        ctx.setLineDash(DASH[this.line.style]);
-        ctx.beginPath();
-        this.line.xs.forEach((x) => {
-          ctx.moveTo(Math.round(x) + 0.5, 0);
-          ctx.lineTo(Math.round(x) + 0.5, height);
-        });
-        ctx.stroke();
-        ctx.setLineDash([]);
-        return;
-      }
       const [top, h] = this.strip ? [height * (1 - STRIP_H), height * STRIP_H] : [0, height];
       ctx.fillStyle = this.color;
       this.spans.forEach((s) => {
@@ -74,7 +56,6 @@ export class DayBandPrimitive implements ISeriesPrimitive<Time> {
   private times: string[] = [];
   private color = 'transparent';
   private strip = false;
-  private line?: VLine;
   private param?: SeriesAttachedParameter<Time>;
 
   attached(param: SeriesAttachedParameter<Time>): void {
@@ -85,19 +66,18 @@ export class DayBandPrimitive implements ISeriesPrimitive<Time> {
     this.param = undefined;
   }
 
-  /** times = 要上色的日期(升序);strip = 只染格子底部一条细带;line = 不画色块,每个日期画一根 1px 竖线 */
-  setData(times: string[], color: string, strip = false, line?: VLine): void {
+  /** times = 要上色的日期(升序);strip = 只染格子底部一条细带 */
+  setData(times: string[], color: string, strip = false): void {
     this.times = times;
     this.color = color;
     this.strip = strip;
-    this.line = line;
     this.param?.requestUpdate();
   }
 
   paneViews(): IPrimitivePaneView[] {
     const param = this.param;
     const times = this.times;
-    const { color, strip, line } = this;
+    const { color, strip } = this;
     return [
       {
         zOrder: (): PrimitivePaneViewZOrder => 'bottom',
@@ -109,7 +89,6 @@ export class DayBandPrimitive implements ISeriesPrimitive<Time> {
             const x = ts.timeToCoordinate(t as Time);
             return x == null ? [] : [x];
           });
-          if (line) return new DayBandRenderer([], color, false, { xs, style: line });
           return new DayBandRenderer(mergeSpans(xs, ts.options().barSpacing), color, strip);
         },
       },

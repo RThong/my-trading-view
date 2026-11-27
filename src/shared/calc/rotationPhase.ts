@@ -1,7 +1,7 @@
 // 高切低 → 通杀 → 见底 状态机(纯函数,「特色指标 › 攻防」上格的阶段标注)。
 // 规格见 docs/rotation-phase-handoff.md(§7 记着与原规格 / 回测脚本 docs/research 的全部偏离,以 §7 为准)。
 // 主要偏离:② 从 EMA20 下穿 EMA50 之后找;磨底型的 A / B 要周线 RSI6 底背离(脚本是熊市型要求 RSI14 与 MACD 都背离);
-// 底候选取 A 点里最低;分型的第一阶段从 ① 算起;另记下「当时出现过、后来挪走 / 撤销」的标注。
+// 底候选取 A 点里最低;分型的第一阶段从 ① 算起;另记下逐日的当时状态(as-of)与买点确认日。
 // 定位是复盘 / 状态背景板:阈值按 1999 起 4 轮完整样本定,可能过拟合。
 
 type Point = { date: string; value: number };
@@ -49,14 +49,11 @@ export type RotationEpisode = {
   // lowsA 里还会挪的那个:进行中这轮、它那一簇 VIX ≥ 30 还没结束(离最后一天 ≤ 7 天),QQQ 再创新低 A 就挪过去
   lowsAOpen: string[];
   lowsB: string[];
-  // 当时屏幕上出现过、事后挪走或撤销的(逐日推进时记下的,减去最终版):回看时还原「当时看到的样子」
-  ghostA: string[]; // 挪走的 A 候选
-  ghostB: string[]; // 随撤销的通杀一起消失的 B
-  ghostBottoms: string[]; // 撤销的 ③(QQQ 跌破且 VIX ≥ 30,退回通杀)
-  ghostKills: { from: string; to: string }[]; // 撤销的通杀段(XLP 再创新高退回高切低):[②, 撤销那天),撤销那天收盘已退回高切低,不含
+  // 确认日:每一波恐慌里 A 第一次出现在屏幕上的那天(当时能出手的日子;A 本身标在低点那天,磨底型要等周线背离确认才出现)
+  actionDays: string[];
 };
 
-type Seen = { a: Set<string>; b: Set<string>; bottoms: Set<string>; kills: { from: string; to: string }[] };
+type Seen = { waves: Map<string, string> }; // 恐慌波(按它在全部数据里第一个 VIX ≥ 30 的日子认)→ 这一波 A 第一次出现的那天
 
 type Row = { date: string; q: number; x: number; v: number; h: number };
 
@@ -229,8 +226,6 @@ function lowsBIn(rows: Row[], seg: Row[], div: Set<string>): string[] {
     .map((r) => r.date);
 }
 
-const NO_GHOST = { ghostA: [], ghostB: [], ghostBottoms: [], ghostKills: [] };
-
 /** 从 from 这天(一个 VIX ≥ 30 的日子)往后,相隔 ≤ 7 天连着的 VIX ≥ 30 日子里最后一个 = 这一簇在全部数据里的终点 */
 function clusterEnd(rows: Row[], from: string): string {
   return rows
@@ -257,9 +252,20 @@ function marks(rows: Row[], idx: Map<string, number>, div: Set<string>, divsW: W
   return { lowsA, lowsAOpen, lowsB };
 }
 
+type NowState = '高切低' | '通杀' | '见底';
+
 /** 跑完整段历史,返回每一轮(含被排除的)。序列需升序 */
 export function rotationEpisodes(qqq: Point[], xlp: Point[], vix: Point[], hyOas: Point[]): RotationEpisode[] {
+  return runRotation(qqq, xlp, vix, hyOas).episodes;
+}
+
+/**
+ * 状态机本体。now = 每天收盘时状态机所处的状态(只用到当天为止的数据 —— 就是当时屏幕上看到的阶段,
+ * 和事后倒推到极值日的最终阶段不同);正常 / 冷却的日子不记
+ */
+function runRotation(qqq: Point[], xlp: Point[], vix: Point[], hyOas: Point[]) {
   const rows = joinRows(qqq, xlp, vix, hyOas);
+  const now = new Map<string, NowState>();
   // ② 只在 ① 之后第一次 EMA20 下穿 EMA50(死叉)之后找、不含死叉当天(死叉收盘才出现,分界线在它右边):进攻腿趋势还没转弱时 XLP 先见顶,只是防守在涨,
   // 算不上高切低的终点(用户 2026-11-26 定;2022-01-04 那个 ② QQQ 离 ① 才 −1.9%)。EMA 与 TradingView 默认均线同口径
   const e20 = ewm(
@@ -284,7 +290,7 @@ export function rotationEpisodes(qqq: Point[], xlp: Point[], vix: Point[], hyOas
 
   type Cur = Omit<
     RotationEpisode,
-    'kind' | 'outcome' | 'continuation' | 'lowsA' | 'lowsAOpen' | 'lowsB' | `ghost${string}`
+    'kind' | 'outcome' | 'continuation' | 'lowsA' | 'lowsAOpen' | 'lowsB' | 'actionDays'
   > & { seen: Seen; grind: boolean }; // grind:进入通杀那天第一阶段 VIX 是否到过 30(磨底型)
   let state: '正常' | '冷却' | '高切低' | '通杀' | '见底' = '正常';
   let cur: Cur | null = null;
@@ -293,10 +299,26 @@ export function rotationEpisodes(qqq: Point[], xlp: Point[], vix: Point[], hyOas
   const closed: { c: Cur; outcome: Outcome }[] = [];
   const close = (c: Cur, outcome: Outcome) => closed.push({ c, outcome });
   const div = dailyDivergences(rows);
+  // 每个 VIX ≥ 30 的日子 → 它所在那一波(相隔 ≤ 7 天连着算一波)在全部数据里的第一天。确认日按它认波:
+  // 通杀撤销后重进,计算区间从新的 ② 开始,同一波在区间里的「第一天」会变,不能拿那个当身份
+  const waveStart = rows.reduce<{ last: string; start: string; map: Map<string, string> }>(
+    (acc, r) => {
+      if (r.v < P.botV) return acc;
+      if (!acc.last || days(acc.last, r.date) > 7) acc.start = r.date;
+      acc.map.set(r.date, acc.start);
+      acc.last = r.date;
+      return acc;
+    },
+    { last: '', start: '', map: new Map() },
+  ).map;
   const divsW = weeklyDivergences(rows);
 
   // 状态机逐日推进,每步依赖上一步状态,命令式更直白
+  const record = (i: number) => {
+    if (state === '高切低' || state === '通杀' || state === '见底') now.set(rows[i].date, state);
+  };
   for (let i = 60; i < rows.length; i++) {
+    if (i > 60) record(i - 1);
     const r = rows[i];
     const qHi = Math.max(...rows.slice(Math.max(0, i - 249), i + 1).map((w) => w.q));
     const qdd = r.q / qHi - 1;
@@ -314,7 +336,7 @@ export function rotationEpisodes(qqq: Point[], xlp: Point[], vix: Point[], hyOas
       const c: Cur = {
         peakQ: at(argMax(rows, Math.max(0, i - 250), i, (w) => w.q)),
         confirm1: r.date,
-        seen: { a: new Set(), b: new Set(), bottoms: new Set(), kills: [] },
+        seen: { waves: new Map() },
         grind: false,
       };
       if (r.h >= P.hyMax) {
@@ -351,7 +373,6 @@ export function rotationEpisodes(qqq: Point[], xlp: Point[], vix: Point[], hyOas
     } else if (state === '通杀' && cur) {
       const l2 = idx.get(cur.peakX as string) as number;
       if (r.x > rows[l2].x) {
-        cur.seen.kills.push({ from: cur.peakX as string, to: r.date });
         state = '高切低';
         cur.peakX = undefined;
         cur.confirm2 = undefined;
@@ -366,7 +387,6 @@ export function rotationEpisodes(qqq: Point[], xlp: Point[], vix: Point[], hyOas
         state = '见底';
         cur.bottom = lo.date;
         cur.confirm3 = r.date;
-        cur.seen.bottoms.add(lo.date);
       }
     } else if (state === '见底' && cur) {
       const l3 = idx.get(cur.bottom as string) as number;
@@ -387,17 +407,13 @@ export function rotationEpisodes(qqq: Point[], xlp: Point[], vix: Point[], hyOas
       const end = cur.bottom ? addDays(cur.bottom, 5) : r.date;
       const seg = rows.slice(idx.get(cur.peakX), i + 1).filter((w) => w.date <= end);
       gateA(lowPointsA(seg), cur.grind, divsW, r.date).forEach((p) => {
-        seen.a.add(p.r.date);
+        const wave = waveStart.get(p.firstHi) ?? p.firstHi;
+        if (!seen.waves.has(wave)) seen.waves.set(wave, r.date);
       });
-      // B 要等低点后 5 个交易日才确认:当天能看到的只到 i − 5
-      const visible = rows[i - 5]?.date ?? '';
-      gateB(lowsBIn(rows, seg, div), cur.grind, divsW, r.date)
-        .filter((d) => d <= visible)
-        .forEach((d) => {
-          seen.b.add(d);
-        });
     }
   }
+
+  record(rows.length - 1);
 
   // 进行中:还在高切低时 ② 取目前为止的 XLP 高点(待定;还没死叉就没有)
   if (cur && (state === '高切低' || state === '通杀' || state === '见底')) {
@@ -407,7 +423,7 @@ export function rotationEpisodes(qqq: Point[], xlp: Point[], vix: Point[], hyOas
 
   let prevPeak: { q: number; end: string } | null = null;
 
-  return closed.map(({ c: { seen, grind: _grind, ...c }, outcome }) => {
+  const episodes = closed.map(({ c: { seen, grind: _grind, ...c }, outcome }) => {
     const e: RotationEpisode = {
       ...c,
       outcome,
@@ -416,7 +432,7 @@ export function rotationEpisodes(qqq: Point[], xlp: Point[], vix: Point[], hyOas
       lowsA: [],
       lowsAOpen: [],
       lowsB: [],
-      ...NO_GHOST,
+      actionDays: [],
     };
     // 分型看第一阶段(① 到进入通杀那天;进行中还没通杀的到最后一天;被排除 / 作废的到确认高切低那天)VIX 有没有 ≥ 30
     const p1End = e.confirm2 ?? (e.outcome.startsWith('进行中') ? rows[rows.length - 1].date : e.confirm1);
@@ -426,31 +442,26 @@ export function rotationEpisodes(qqq: Point[], xlp: Point[], vix: Point[], hyOas
     const shown = e.outcome === '走完' || e.outcome.startsWith('进行中');
     const m =
       shown && e.confirm2 ? marks(rows, idx, div, divsW, { ...e, kind }) : { lowsA: [], lowsAOpen: [], lowsB: [] };
-    if (!shown) return { ...e, kind, ...m };
-
-    const not = (final: (string | undefined)[]) => (d: string) => !final.includes(d);
-    const ghosts = {
-      ghostA: [...seen.a].filter(not(m.lowsA)),
-      ghostB: [...seen.b].filter(not(m.lowsB)),
-      ghostBottoms: [...seen.bottoms].filter(not([e.bottom])),
-      ghostKills: seen.kills,
-    };
+    // 确认日是当时屏幕上出现过的,后来作废的轮也保留(回测看「当时」)
+    const actionDays = [...seen.waves.values()];
+    if (!shown) return { ...e, kind, ...m, actionDays };
 
     const q1 = rows[idx.get(e.peakQ) as number].q;
     const end = e.bottom ?? e.peakQ;
     const continuation = prevPeak !== null && q1 < prevPeak.q && days(prevPeak.end, e.peakQ) < 730;
     prevPeak = continuation && prevPeak ? { q: prevPeak.q, end } : { q: q1, end };
-    return { ...e, kind, continuation, ...m, ...ghosts };
+    return { ...e, kind, continuation, ...m, actionDays };
   });
+
+  return { episodes, now };
 }
 
-/** 标签图层的取值 → 文字(ChartDoc 的 markers 画法按值查这张表;分型标在 ① 上,待定标在未确认的 ② 上) */
+/** 标签图层的取值 → 文字(ChartDoc 的 markers 画法按值查这张表;分型标在 ① 上) */
 export const ROTATION_LABELS: Record<string, string> = {
   '1': '磨底型(A 需周线背离)',
   '2': 'V 形',
   '3': '磨底型·续段(A 需周线背离)',
   '4': 'V 形·续段',
-  '5': '待定',
 };
 
 function flag(dates: string[], on: (d: string) => boolean) {
@@ -461,16 +472,16 @@ function dots(ds: (string | undefined)[]) {
 }
 
 /**
- * 对外序列(只画走完 / 进行中的轮):底色两条按 QQQ 日期逐日 0 / 1;竖线、三角只列标注日。
- * 底色:① → ② 黄(不含 ②),② → ③ 红;进行中的轮画到最后一天(还在高切低时整段黄)
+ * 对外序列。两层阶段:
+ * - 最终阶段(整格背景,只画走完 / 进行中的轮,倒推到极值日):① → ② 黄(不含 ②),② → ③ 红;进行中的轮画到最后一天。
+ * - 当时的状态(底部细带,所有轮,含后来作废 / 被排除的):每天收盘时状态机所处的阶段 —— 回测时看「那天屏幕上是什么」。
+ * 箭头只留当时的:买点确认日(所有轮,含后来作废的);A 候选只在实时恐慌期间有
  */
 export function rotationSeries(qqq: Point[], xlp: Point[], vix: Point[], hyOas: Point[]) {
-  const shown = rotationEpisodes(qqq, xlp, vix, hyOas).filter(
-    (e) => e.outcome === '走完' || e.outcome.startsWith('进行中'),
-  );
+  const { episodes, now } = runRotation(qqq, xlp, vix, hyOas);
+  const shown = episodes.filter((e) => e.outcome === '走完' || e.outcome.startsWith('进行中'));
   const dates = qqq.map((p) => p.date);
   const last = dates[dates.length - 1];
-  // 还在高切低的进行中轮:② 只是目前为止的高点,单列成「待定」
   const pending = (e: RotationEpisode) => e.outcome === '进行中·高切低';
   const yellowEnd = (e: RotationEpisode) => (pending(e) ? addDays(last, 1) : (e.peakX as string));
   const label = (e: RotationEpisode) => (e.kind === '磨底型' ? 1 : 2) + (e.continuation ? 2 : 0);
@@ -478,22 +489,11 @@ export function rotationSeries(qqq: Point[], xlp: Point[], vix: Point[], hyOas: 
   return {
     rpRotate: flag(dates, (d) => shown.some((e) => d >= e.peakQ && d < yellowEnd(e))),
     rpKill: flag(dates, (d) => shown.some((e) => !pending(e) && d >= (e.peakX as string) && d <= (e.bottom ?? last))),
-    rpPeakQ: dots(shown.map((e) => e.peakQ)),
-    rpPeakX: dots(shown.filter((e) => !pending(e)).map((e) => e.peakX)),
-    rpPeakXPending: dots(shown.filter(pending).map((e) => e.peakX)),
-    rpBottom: dots(shown.map((e) => e.bottom)),
-    rpConfirm: dots(shown.flatMap((e) => [e.confirm1, e.confirm2, e.confirm3])),
-    rpLowA: dots(shown.flatMap((e) => e.lowsA.filter((d) => !e.lowsAOpen.includes(d)))),
+    rpNowRotate: flag(dates, (d) => now.get(d) === '高切低'),
+    rpNowKill: flag(dates, (d) => now.get(d) === '通杀'),
+    rpNowBottom: flag(dates, (d) => now.get(d) === '见底'),
+    rpAction: dots(episodes.flatMap((e) => e.actionDays)),
     rpLowACandidate: dots(shown.flatMap((e) => e.lowsAOpen)),
-    rpLowB: dots(shown.flatMap((e) => e.lowsB)),
-    // 当时出现过、事后挪走 / 撤销的:淡色叠在最终版上,回看时还原当时看到的样子
-    rpLowAGhost: dots(shown.flatMap((e) => e.ghostA)),
-    rpLowBGhost: dots(shown.flatMap((e) => e.ghostB)),
-    rpBottomGhost: dots(shown.flatMap((e) => e.ghostBottoms)),
-    rpKillGhost: flag(dates, (d) => shown.some((e) => e.ghostKills.some((k) => d >= k.from && d < k.to))),
-    rpLabel: [
-      ...shown.map((e) => ({ date: e.peakQ, value: label(e) })),
-      ...shown.filter((e) => pending(e) && e.peakX).map((e) => ({ date: e.peakX as string, value: 5 })),
-    ].sort((a, b) => a.date.localeCompare(b.date)),
+    rpLabel: shown.map((e) => ({ date: e.peakQ, value: label(e) })).sort((a, b) => a.date.localeCompare(b.date)),
   };
 }
