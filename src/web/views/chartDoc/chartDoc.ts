@@ -479,8 +479,11 @@ export function setLayerCalc(doc: ChartDoc, layerId: string, calc: Calc | undefi
   if (!cur || (cur.calc?.op === calc?.op && cur.calc?.series === calc?.series && cur.calc?.fill === calc?.fill))
     return doc;
 
+  // 自定义图例名(title)是按改之前画的东西写的(「美债 10Y」加了「− 美债 1Y」就不对了),换了计算就去掉,
+  // 图例回到按序列现拼的名字(seriesLabel:「美债 10Y − 美债 1Y」)。编辑器里没有改 title 的入口,留着只会对不上
+  const untitled = cur.title === undefined ? doc : setLayerField(doc, layerId, 'title', undefined);
   // 计算图层是现算的一条值,没有 K 线:原来画成蜡烛的,改回折线(不留一个画不出来的画法在文档里)
-  const next = setLayerField(doc, layerId, 'calc', calc);
+  const next = setLayerField(untitled, layerId, 'calc', calc);
   return calc && cur.render?.kind === 'candle' ? setLayerField(next, layerId, 'render', undefined) : next;
 }
 

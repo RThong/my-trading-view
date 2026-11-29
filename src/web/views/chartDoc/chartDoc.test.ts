@@ -282,6 +282,13 @@ describe('平移 / 倒轴', () => {
     expect(parseChartDoc(JSON.parse(JSON.stringify(candle)))).toEqual(candle);
     // 蜡烛图层改成计算图层:没有 K 线了,画法退回折线
     expect('render' in setLayerCalc(candle, 'l1', { op: '-', series: 'vix' }).panes[0].layers[0]).toBe(false);
+    // 自定义图例名是按改之前的序列写的:换了计算就去掉,图例回到「A − B」现拼的名字
+    const titled = {
+      ...twoOnMain(),
+      panes: twoOnMain().panes.map((p) => ({ ...p, layers: p.layers.map((l) => ({ ...l, title: '美债 10Y(左轴)' })) })),
+    };
+    expect('title' in setLayerCalc(titled, 'l1', { op: '-', series: 'vix' }).panes[0].layers[0]).toBe(false);
+    expect(setLayerCalc(titled, 'l1', { op: '-', series: 'vix' }).panes[0].layers[1].title).toBe('美债 10Y(左轴)');
 
     const bg = setLayerRender(twoOnMain(), 'l2', { kind: 'background' });
     expect(parseChartDoc(JSON.parse(JSON.stringify(bg)))).toEqual(bg);
