@@ -6,18 +6,18 @@ import { rollingMean } from '../analytics/regime';
 function day1<T>(data: T[], type: string) {
   return { index: 'day1', type, start: 0, data };
 }
-const DATES = day1(['2010-08-15', '2010-08-16', '2010-08-17'], 'Date');
+const DATES = day1(['2012-08-15', '2012-08-16', '2012-08-17'], 'Date');
 
 describe('zipDensity', () => {
   it('按下标对日期,跳过 null(早年没价格)', () => {
     expect(zipDensity(day1([null, 1.3, 2.5], 'Percent'), DATES)).toEqual([
-      { date: '2010-08-16', value: 1.3 },
-      { date: '2010-08-17', value: 2.5 },
+      { date: '2012-08-16', value: 1.3 },
+      { date: '2012-08-17', value: 2.5 },
     ]);
   });
 
   it('density 比 date 短一格(跨日那一刻)照常对齐', () => {
-    expect(zipDensity(day1([null, 1.3], 'Percent'), DATES)).toEqual([{ date: '2010-08-16', value: 1.3 }]);
+    expect(zipDensity(day1([null, 1.3], 'Percent'), DATES)).toEqual([{ date: '2012-08-16', value: 1.3 }]);
   });
 
   it('格式漂移一律抛 NonRetryableError', () => {
@@ -42,6 +42,14 @@ describe('zipDensity', () => {
   });
 });
 
+describe('2012 年前的点', () => {
+  it('不取、也不做越界检查(BRK 重算后 MVRV 2010-08 起头 20 天是 78 → 17 的合法大值)', () => {
+    const dates = day1(['2011-12-30', '2011-12-31', '2012-01-01'], 'Date');
+
+    expect(zipDensity(day1([101, 102, 3], 'Percent'), dates)).toEqual([{ date: '2012-01-01', value: 3 }]);
+  });
+});
+
 describe('fetchSupplyDensitySeries', () => {
   const real = globalThis.fetch;
   afterEach(() => {
@@ -55,8 +63,8 @@ describe('fetchSupplyDensitySeries', () => {
     stub((url) => Response.json(url.includes('/date/') ? DATES : day1([null, 1.3, 2.5], 'Percent')));
 
     expect(await fetchSupplyDensitySeries()).toEqual([
-      { date: '2010-08-16', value: 1.3 },
-      { date: '2010-08-17', value: 2.5 },
+      { date: '2012-08-16', value: 1.3 },
+      { date: '2012-08-17', value: 2.5 },
     ]);
   });
 
@@ -89,12 +97,12 @@ describe('BTC 链上估值 MVRV / AVIV', () => {
       )) as typeof fetch;
     expect(await fetchBtcValuation()).toEqual({
       mvrv: [
-        { date: '2010-08-16', value: 1.2 },
-        { date: '2010-08-17', value: 0.9 },
+        { date: '2012-08-16', value: 1.2 },
+        { date: '2012-08-17', value: 0.9 },
       ],
       aviv: [
-        { date: '2010-08-16', value: 1.2 },
-        { date: '2010-08-17', value: 0.7 },
+        { date: '2012-08-16', value: 1.2 },
+        { date: '2012-08-17', value: 0.7 },
       ],
     });
 
@@ -108,7 +116,7 @@ describe('BTC 链上估值 MVRV / AVIV', () => {
         Response.json(String(url).includes('/date/') ? DATES : day1(data, 'Multiple'))) as typeof fetch;
       return fetchBtcValuation();
     };
-    expect((await tail([1, 1.2])).mvrv.at(-1)?.date).toBe('2010-08-16');
+    expect((await tail([1, 1.2])).mvrv.at(-1)?.date).toBe('2012-08-16');
     await expect(tail([1.2, null, null])).rejects.toThrow('截短');
     await expect(tail([1.2])).rejects.toThrow('截短');
   });

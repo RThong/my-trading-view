@@ -61,6 +61,9 @@ async function fetchDay1(id: string): Promise<unknown> {
 /** 一条 BRK 序列的口径:序列名、源标的单位(`type`)、合法值区间。单位一变 type 跟着变,光靠区间挡不住。 */
 type Day1Spec = { id: string; type: string; min: number; max: number };
 
+/** 只取、只校验这天之后的点(与 live/market 的 BTC_START 一致)。 */
+const CHECK_FROM = '2012-01-01';
+
 const DENSITY: Day1Spec = { id: 'supply_density', type: 'Percent', min: 0, max: 100 };
 // MVRV = 现价 ÷ 全市场持仓成本(realized price);AVIV = 现价 ÷ True Market Mean(活跃投资者成本,Cointime 口径)。
 // 历史区间约 0.4~6,给宽一点只挡「单位换成百分数」这类口径漂移
@@ -77,7 +80,11 @@ function zipDay1(series: unknown, dates: unknown, spec: Day1Spec): DensityPoint[
   if (!shapeOk) throw new NonRetryableError(`BRK ${spec.id} / date 序列格式异常`);
   if (series.type !== spec.type) throw new NonRetryableError(`BRK ${spec.id} 单位变了:${series.type}`);
 
-  const points = series.data.flatMap((value, i) => (value == null ? [] : [{ date: dates.data[i] as string, value }]));
+  // 2012 年前的点不要(live/market 也从 BTC_START = 2012 起截):BRK 2026-11 重算后,MVRV 在 2010-08 刚开始有持仓成本的
+  // 那 20 天是 78 → 17 的合法大值,越界检查管到那里会让整条抛错(11-20 起面板一直沿用上次就是这个)
+  const points = series.data.flatMap((value, i) =>
+    value == null || (dates.data[i] as string) < CHECK_FROM ? [] : [{ date: dates.data[i] as string, value }],
+  );
   const bad = points.find((p) => !(typeof p.value === 'number' && p.value >= spec.min && p.value <= spec.max));
   if (bad) throw new NonRetryableError(`BRK ${spec.id} ${bad.date} 越界或非数字:${bad.value}`);
 

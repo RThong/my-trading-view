@@ -53,6 +53,11 @@ const DEFAULT_START_YEAR = Number(HISTORY_START_DATE.slice(0, 4));
 // 拉全历史时一次 37 年,别同时打满财政部:分批并行(只用于长历史版,见 fetchCurve)
 const BATCH = 8;
 
+// 往年文件进程内缓存(同 Westmetall):往年数据不再变,每次刷新只现拉今年那一份。2026-11 起 regime 多拉了 TIPS 曲线,
+// 每轮请求从 9 个翻到 18 个,加上失败后 10 分钟一重试,撞上了财政部 Akamai 的频率限制(间歇 403 Access Denied)。
+// 按 doFetch 分开存:测试各自传桩函数,互不串缓存。
+const yearCache = new WeakMap<typeof fetchWithTimeout, Map<string, Record<string, Point[]>>>();
+
 // 拉 startYear(默认 HISTORY_START_DATE 那年)→ 今年,分批并行,合并同期限并按日期升序。
 // **任一年失败即整体抛**,不跳过:跳过的话缺一段(或缺今年 = 曲线停在去年底)的结果看上去仍然「齐全」,
 // 会被路由缓存当完整结果存 6h 并写盘。整体抛则由调用方降级 —— yield-curve / regime 都会拿上一份成功值顶上。
@@ -68,7 +73,19 @@ async function fetchCurve(
   // 1 月上旬今年可能还没有交易日;取 10 号留出元旦假期余量
   const isEarlyJan = now.getUTCMonth() === 0 && now.getUTCDate() <= 10;
   const years = Array.from({ length: endYear - startYear + 1 }, (_, i) => startYear + i);
+  const cache = yearCache.get(doFetch) ?? new Map<string, Record<string, Point[]>>();
+  yearCache.set(doFetch, cache);
+  // 1 月上半月去年的文件可能还在补最后几天,不缓存
+  const isFinal = (y: number) =>
+    y < endYear - 1 || (y === endYear - 1 && !(now.getUTCMonth() === 0 && now.getUTCDate() <= 15));
   const fetchYear = async (y: number) => {
+    const hit = cache.get(`${type}|${y}`);
+    if (hit) return hit;
+    const parsed = await fetchYearRaw(y);
+    if (isFinal(y)) cache.set(`${type}|${y}`, parsed);
+    return parsed;
+  };
+  const fetchYearRaw = async (y: number) => {
     const res = await doFetch(csvUrl(y, type), { headers: { 'User-Agent': 'Mozilla/5.0' } });
     if (!res.ok) throw new Error(`${label} ${y}: ${res.status}`);
 

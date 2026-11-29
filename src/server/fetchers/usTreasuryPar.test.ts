@@ -91,6 +91,27 @@ describe('fetchTreasuryCurve(年度聚合 / 失败)', () => {
     expect(out['10Y'][0].date).toBe('1990-01-02');
   });
 
+  it('往年文件进程内缓存:第二轮只拉今年;1 月上半月去年也重拉', async () => {
+    const asked: string[] = [];
+    const counting = (url: string) => {
+      asked.push(yearOf(url));
+      return fake()(url);
+    };
+    await fetchTreasuryCurve(counting, new Date('2026-10-30T00:00:00Z'), 2024);
+    asked.length = 0;
+    await fetchTreasuryCurve(counting, new Date('2026-10-30T00:00:00Z'), 2024);
+    expect(asked).toEqual(['2026']);
+
+    const early = (url: string) => {
+      asked.push(yearOf(url));
+      return fake()(url);
+    };
+    await fetchTreasuryCurve(early, new Date('2027-01-12T00:00:00Z'), 2025);
+    asked.length = 0;
+    await fetchTreasuryCurve(early, new Date('2027-01-12T00:00:00Z'), 2025);
+    expect(asked.toSorted()).toEqual(['2026', '2027']);
+  });
+
   it('各年合并且按日期升序', async () => {
     const out = await fetchTreasuryCurve(fake({ '2018': CSV_OLD, '2026': CSV_NEW }));
     const dates = out['10Y'].map((p) => p.date);

@@ -49,6 +49,9 @@ const HEALTH_OVERRIDES: { [K in SeriesKey]?: HealthOverride } = {
   // IMF PortWatch 本身约滞后 5 天(AIS 推算后批量更新)
   hormuzTransits: { rule: { late: 7, stale: 10 }, note: '源滞后约 5 天' },
   hormuzTankers: { rule: { late: 7, stale: 10 }, note: '源滞后约 5 天' },
+  // 持续申领比首次申领晚一周发(截至周六的那周,12 天后的周四才公布),点标周五 → 刚发布就落后 13 天、下次发布前到 20 天;
+  // 周频默认 14 天算偏晚,每周有大半时间误报。假日顺延一天,留到 21 天
+  continuingClaims: { rule: { late: 21, stale: 28 }, note: '比首次申领晚一周发,常落后 13~20 天' },
   // BOJ 存量贷款约定利率滞后约 2 个月才发(AGENTS.md「日本银行 统计 API」)
   jpLoanRateStock: { rule: { late: 130, stale: 160 }, note: '滞后约 2 个月发' },
   jpLoanDepositSpread: { rule: { late: 130, stale: 160 }, note: '跟存量贷款利率,滞后约 2 个月' },
