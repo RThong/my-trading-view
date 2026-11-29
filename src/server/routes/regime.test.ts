@@ -1,4 +1,4 @@
-import { test, expect } from 'bun:test';
+import { describe, test, expect } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { nearMinusFar } from '../analytics/termStructure';
 
@@ -59,6 +59,7 @@ import {
   mergeDbRead,
   resolveSofr,
   resolveJgbVix,
+  resolveCape,
 } from './regimePolicy';
 import { JOB_WRITTEN_SERIES, DB_BACKED_KEYS } from './regimeKeys';
 
@@ -211,4 +212,27 @@ test('resolveJgbVix:没降级原样用;单源降级有上一份 → 历史沿用
   });
   expect(resolveJgbVix({ points: single, degraded: true }, undefined)).toEqual({ points: single, usedPrev: false });
   expect(resolveJgbVix(null, prev)).toEqual({ points: undefined, usedPrev: false });
+});
+
+describe('resolveCape', () => {
+  const pts = (date: string, value: number) => [{ date, value }];
+  const shiller = pts('2026-11-01', 39.4);
+  const multpl = pts('2026-11-01', 39.8);
+  const yale = pts('2023-09-01', 30.8);
+  const prevCape = pts('2026-10-01', 40.1);
+
+  test('主站有 → 用主站;主站没有 → multpl(空数组也算没有)', () => {
+    expect(resolveCape({ shillerdata: shiller, multpl, yale }, prevCape)).toEqual({ points: shiller, stale: false });
+    expect(resolveCape({ shillerdata: [], multpl, yale }, prevCape)).toEqual({ points: multpl, stale: false });
+  });
+
+  test('两个都没有、上一份里有 cape → null,交给 fillFromPrev 沿用;绝不用耶鲁盖掉更新的上一份', () => {
+    expect(resolveCape({ shillerdata: [], multpl: [], yale }, prevCape)).toEqual({ points: null, stale: false });
+  });
+
+  test('冷启动(没有上一份,或上一份里没有 cape)→ 耶鲁顶着并标 stale;耶鲁也没有 → null', () => {
+    expect(resolveCape({ shillerdata: [], multpl: [], yale }, undefined)).toEqual({ points: yale, stale: true });
+    expect(resolveCape({ shillerdata: [], multpl: [], yale }, [])).toEqual({ points: yale, stale: true });
+    expect(resolveCape({ shillerdata: [], multpl: [], yale: [] }, undefined)).toEqual({ points: null, stale: false });
+  });
 });

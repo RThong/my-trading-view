@@ -71,6 +71,7 @@ import {
   resolveSofr,
   resolveJgbVix,
   fillFromPrev,
+  resolveCape,
   shouldCache,
 } from './regimePolicy';
 import { toOhlc, readDbBacked, readSecSeries } from './regimeDb';
@@ -799,18 +800,18 @@ async function fetchFresh(prev: RegimeCached | undefined): Promise<{ value: Regi
   // 同上判派生后:所有锚点日都早于日频腿首个观测时 sumAtAnchorDates 返回 []。
   put('lProxyHlwT5yifr', sumAtAnchorDates(rstar ?? [], raw.t5yifr ?? []));
   // CAPE 图只画 1990+(全历史 1871 太远、可眼看互联网泡沫);分位窗口更近(前端 pctlSince 2000+)。
-  // 月度 CAPE:Shiller 主站 > multpl > 耶鲁旧址(只到 2023-09,最近几年会缺)。重叠期 multpl 与 Shiller 中位差 0.003,
+  // 月度 CAPE:Shiller 主站 > multpl > 上一份(沿用)> 耶鲁旧址(只到 2023-09,只在冷启动用),见 resolveCape。重叠期 multpl 与 Shiller 中位差 0.003,
   // 最近半年差到 0.5(multpl 用了更新的盈利预估),所以换源时最近几个点会小幅跳动。
   const shillerMonthly = (only: ShillerData['source'][]) =>
     shiller && only.includes(shiller.source)
       ? shiller.rows.flatMap((r) => (r.cape === null ? [] : [{ date: r.date, value: r.cape }]))
       : [];
-  // 空数组也算拉不到:主源解析成功却一个 CAPE 都没有时要能退到 multpl。
-  // 两个都拉不到时**有上一份就留空**,交给 fillFromPrev 沿用并标「沿用上次」;耶鲁旧址只到 2023-09,
-  // 只在冷启动(没有上一份)时用 —— 否则它「有值」会盖掉更新的上一份,图上最新点悄悄退回三年前。
-  const fresh2 = [shillerMonthly(['shillerdata']), cape ?? []].find((xs) => xs.length);
-  const yale = shillerMonthly(['yale']);
-  const capeSrc = fresh2 ?? (prev?.body.series.cape?.length || !yale.length ? null : yale);
+  // 空数组也算拉不到(主源解析成功却一个 CAPE 都没有时要能退到 multpl)。兜底规则见 resolveCape。
+  const capeRes = resolveCape(
+    { shillerdata: shillerMonthly(['shillerdata']), multpl: cape ?? [], yale: shillerMonthly(['yale']) },
+    prev?.body.series.cape,
+  );
+  const capeSrc = capeRes.points;
   const cape1990 = capeSrc?.filter((p) => p.date >= '1990-01-01');
   put('cape', cape1990?.length ? cape1990 : undefined);
   // 日频 CAPE(见 analytics/capeDaily):只用 Shiller 主站 —— 耶鲁旧址停在 2023-09,拿它往后填会把三年前的 E10 当成今天的。
@@ -836,7 +837,7 @@ async function fetchFresh(prev: RegimeCached | undefined): Promise<{ value: Regi
     }),
   );
   // ECY = 100/CAPE − 实际 10Y(%):ERP − g 的代理。共同历史受实际利率腿所限,从 2018 起。
-  // 月度 CAPE 三个源都拉不到时用上一份的 CAPE 算:月频,沿用几天影响很小;cape 那格自己仍标「沿用上次」。
+  // 两个主源都拉不到、上一份里有 cape 时(capeSrc 为 null)用上一份的 CAPE 算:月频,沿用几天影响很小;cape 那格自己仍标「沿用上次」。
   const ecyPrevCape = !capeSrc?.length;
   const capeForEcy = ecyPrevCape ? prev?.body.series.cape : capeSrc;
   const ecy = capeForEcy && ustReal?.['10Y'] ? excessCapeYield(capeForEcy, ustReal['10Y']) : [];
@@ -1057,13 +1058,22 @@ async function fetchFresh(prev: RegimeCached | undefined): Promise<{ value: Regi
   const complete =
     shouldCache(unavailable, { hasEiaKey: Boolean(eiaKey), hasEstatKey: Boolean(estatKey) }) &&
     !jgbVix?.degraded &&
-    !liveStale.length;
+    !liveStale.length &&
+    !capeRes.stale;
   const filled = complete ? fresh : fillFromPrev(fresh, prev?.body);
   // 加息次数是库读派生量、不经 fillFromPrev,但基准沿用了上一份 SOFR → 同样标「沿用上次」。
   // JGB VIX 单源降级时历史沿用了上一份,同样标「沿用上次」
   // ECY 用了上一份 CAPE 时同理(见上方 capeForEcy)
-  const ecyFallback = ecyPrevCape && fresh.series.ecy?.length ? ['ecy'] : [];
-  const extraFallback = [...sofrFallback, ...(jgb.usedPrev ? ['jgbVix'] : []), ...liveStale, ...ecyFallback];
+  // 冷启动用耶鲁旧址顶着的月度 CAPE(只到 2023-09)同样标出来,ecy 跟着它算的也标
+  const ecyFallback = (ecyPrevCape || capeRes.stale) && fresh.series.ecy?.length ? ['ecy'] : [];
+  const capeFallback = capeRes.stale ? ['cape'] : [];
+  const extraFallback = [
+    ...sofrFallback,
+    ...(jgb.usedPrev ? ['jgbVix'] : []),
+    ...liveStale,
+    ...ecyFallback,
+    ...capeFallback,
+  ];
   const body = extraFallback.length ? { ...filled, fallback: [...(filled.fallback ?? []), ...extraFallback] } : filled;
 
   // 全部源都打(按耗时降序),一行:定位慢源要看到每一个,不只最慢几个。

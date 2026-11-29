@@ -68,6 +68,23 @@ export function resolveSofr(
 }
 
 /**
+ * 月度 CAPE 用哪个源:Shiller 主站 > multpl;都拉不到时
+ *  · 上一份里有 cape:这里给 null,交给 fillFromPrev 沿用并标「沿用上次」;
+ *  · 冷启动(上一份里没有 cape,没东西可沿用):用耶鲁旧址顶着 —— 它只到 2023-09,所以 stale = true,
+ *    调用方要标「沿用上次」(提示不是最新)并且不长缓存,否则陈旧结果会被存 6 小时、还写进盘上快照。
+ * 绝不让耶鲁盖掉更新的上一份:那样图上最新点会悄悄退回三年前。
+ */
+export function resolveCape(
+  src: { shillerdata: Point[]; multpl: Point[]; yale: Point[] },
+  prevCape: Point[] | undefined,
+): { points: Point[] | null; stale: boolean } {
+  const fresh = [src.shillerdata, src.multpl].find((xs) => xs.length);
+  if (fresh) return { points: fresh, stale: false };
+  if (prevCape?.length || !src.yale.length) return { points: null, stale: false };
+  return { points: src.yale, stale: true };
+}
+
+/**
  * JGB VIX 只有一个源可用(degraded,见 fetchers/jpxJgbVix)时用什么:
  *  · 有上一份结果:历史照用上一份(两源合并的完整版),上一份最后一天**之后**的新点用活着的那个源补 ——
  *    JPX 哈希链接失效这类故障修好前一直在,单纯沿用会让图永远停在出故障那天、CBOE 的新数据白白丢掉。
