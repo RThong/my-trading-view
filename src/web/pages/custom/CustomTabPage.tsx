@@ -36,10 +36,11 @@ export function CustomTabPage({ tab, interval, onChange, onEdit, focus }: Props)
   return (
     <div className="flex h-full flex-col gap-4 overflow-y-auto">
       {tab.blocks.map((b, i) => (
+        // 每张图占满滚动区可见的整个高度(= 窗口减去顶栏和横 tab 栏,随分辨率走);多张图 / 新建图表往下滚
         <section
           key={b.id}
           id={anchor(b.id)}
-          className="flex h-[480px] flex-none flex-col rounded border border-neutral-800 p-2"
+          className="flex h-full min-h-[480px] flex-none flex-col rounded border border-neutral-800 p-2"
         >
           <div className="flex items-center gap-1 pb-1">
             <span className="flex-1 truncate text-sm text-neutral-300">{b.doc.title ?? `图 ${i + 1}`}</span>
