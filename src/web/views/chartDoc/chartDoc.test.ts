@@ -1026,6 +1026,11 @@ describe('可视区 range', () => {
     expect(parseChartDoc({ ...base, range: { from: '2000-01-03', to: '2000-01-03' } })).toEqual(base);
   });
 
+  test('不写止日 = 到最新,照收;止日写坏了整个 range 丢掉', () => {
+    expect(parseChartDoc({ ...base, range: { from: '2015-01-02' } })?.range).toEqual({ from: '2015-01-02' });
+    expect(parseChartDoc({ ...base, range: { from: '2015-01-02', to: 'x' } })).toEqual(base);
+  });
+
   test('normalize 与编辑操作不丢 range', () => {
     const doc = { ...base, range: r };
     expect(normalize(doc).range).toEqual(r);

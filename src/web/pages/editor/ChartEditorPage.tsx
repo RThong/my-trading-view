@@ -40,6 +40,7 @@ import { useEditorShortcuts } from './hooks/useEditorShortcuts';
 import { useSnapshot } from './hooks/useSnapshot';
 import { ChartTitle } from './components/ChartTitle';
 import { useVisibleRange } from './hooks/useVisibleRange';
+import { useBindView } from './hooks/useBindView';
 import { useAxisMenu } from './hooks/useAxisMenu';
 
 // 图表编辑页:空白图上自己挑序列、分格叠放、把一条线叠到另一条上看劈叉。只负责组装 ——
@@ -66,6 +67,7 @@ export function ChartEditorPage({ interval, store }: { interval: Interval; store
   const axisDecor = useAxisDecor(containerRef, chartRef, seriesRef, doc, data);
   const { hoverTime, layout } = useCrosshairLegend(containerRef, chartRef, doc);
   const visibleRange = useVisibleRange(chartRef);
+  useBindView(chartRef, data, store?.bindView);
   const selectedLineRef = useLineDrag(containerRef, chartRef, seriesRef, doc);
   const plugins = usePluginSettings();
   const snapshot = useSnapshot(containerRef, chartRef, doc, data, layout, interval);

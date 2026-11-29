@@ -1,8 +1,8 @@
 // 全屏编辑页的草稿:编辑器每改一步回调到这里;和 tab 里现有的不同(dirty)就存 localStorage(刷新 / 误关后再打开问要不要恢复),
 // 点完成 / 选保存才写回 tab。
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Ask } from '../../components/useChoice';
-import { EMPTY_DOC, type ChartDoc, parseChartDoc } from '../../views/chartDoc/chartDoc';
+import { EMPTY_DOC, type ChartDoc, normalize, parseChartDoc, type ViewRange } from '../../views/chartDoc/chartDoc';
 
 function draftKey(id: string): string {
   return `mtv:chartDraft:${id}`;
@@ -42,7 +42,8 @@ type AskFn = <T>(a: Ask<T>) => Promise<T>;
 /**
  * saved = tab 里现有的这张(新建的还没有)。返回:
  * initial —— 编辑器起手的图(null = 还在问要不要恢复,问完才挂编辑器:它只读一次起手图);
- * commit —— 完成:有改动就写回;settle —— 要离开时有改动就问保存 / 不保存 / 继续编辑,返回能不能走
+ * commit —— 完成:有改动就写回(连同当时看到的横轴区间,见 bindView);settle —— 要离开时有改动就问保存 / 不保存 / 继续编辑,返回能不能走;
+ * bindView —— 编辑器交来的「读当前横轴区间」函数。只缩放不算改动(不亮「未保存」、返回不问),点完成时当场读、连图一起存
  */
 export function useChartDraft(
   blockId: string,
@@ -62,6 +63,7 @@ export function useChartDraft(
   // 回调里读最新的
   const latest = useRef({ draft, dirty, onCommit });
   const askedRef = useRef(false);
+  const readViewRef = useRef<(() => ViewRange | undefined) | null>(null);
 
   useEffect(() => {
     latest.current = { draft, dirty, onCommit };
@@ -96,11 +98,20 @@ export function useChartDraft(
   }, [initial, blockId, draft, dirty]);
 
   const commit = () => {
-    const { draft: d, dirty: changed } = latest.current;
+    const view = readViewRef.current?.();
+    // 过 normalize:字段排回固定顺序,和读档出来的一致(same 按 JSON 文本比)
+    const d = view ? normalize({ ...latest.current.draft, range: view }) : latest.current.draft;
 
-    if (changed) latest.current.onCommit(d);
+    if (!same(d, base)) latest.current.onCommit(d);
+    // 草稿也换成写回的这份:否则写回带了 range、草稿没带,下一轮落盘 effect 会把它当「没保存的修改」又存回去
+    setDraft(d);
     storeDraft(blockId, null);
   };
+
+  // 稳定引用:编辑器在 effect 里交函数,引用每次变会每次渲染都重交
+  const bindView = useCallback((read: () => ViewRange | undefined) => {
+    readViewRef.current = read;
+  }, []);
 
   const settle = async (): Promise<boolean> => {
     if (!latest.current.dirty) return true;
@@ -122,5 +133,5 @@ export function useChartDraft(
     return true;
   };
 
-  return { initial, dirty, setDraft, commit, settle };
+  return { initial, dirty, setDraft, bindView, commit, settle };
 }

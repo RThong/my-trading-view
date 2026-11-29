@@ -287,6 +287,9 @@ export function useDocChart(
   const alignedIntervalRef = useRef(interval);
   // 上次对准时文档的可视区:变了(导入 / 改 JSON 换了 range,数据已在缓存里、不会有新线到位)也要对准一次
   const alignedRangeRef = useRef<string | undefined>(undefined);
+  // 图还没有宽度时(挂在被盖住的页面里,如编辑器盖在自建 tab 上、数据又已在缓存)lw 会忽略 setVisibleRange,
+  // 对准动作先存这里,等第一次有宽度再做(只在 effect / 回调里读写,不参与渲染)
+  const pendingAlignRef = useRef<(() => void) | null>(null);
   // 时间轴占位序列(只有空白点、不画任何东西),见 timelineSlots;上次灌的 起点|终点|周期,没变就不重灌
   const fillerRef = useRef<ISeriesApi<'Line'> | null>(null);
   const fillerKeyRef = useRef('');
@@ -321,8 +324,15 @@ export function useDocChart(
     fillerKeyRef.current = '';
     const series = seriesRef.current;
     const fed = fedRef.current;
+    const onSize = (width: number) => {
+      if (width <= 0 || !pendingAlignRef.current) return;
+      pendingAlignRef.current();
+      pendingAlignRef.current = null;
+    };
+    chart.timeScale().subscribeSizeChange(onSize);
 
     return () => {
+      chart.timeScale().unsubscribeSizeChange(onSize);
       chart.remove();
       chartRef.current = null;
       fillerRef.current = null;
@@ -403,7 +413,7 @@ export function useDocChart(
     // 有新线到位、或换了周期,就把横轴对准「所有线都有数据的那一段」:长历史的线不截,往左拖还在,
     // 只是不让短历史的线挤在右边。其余时候缩放归用户,删线 / 改色 / 数据刷新不动视图。
     const intervalChanged = alignedIntervalRef.current !== interval;
-    const rangeKey = view.range && `${view.range.from}|${view.range.to}`;
+    const rangeKey = view.range && `${view.range.from}|${view.range.to ?? ''}`;
     const rangeChanged = alignedRangeRef.current !== rangeKey;
     if (arrived.length === 0 && !intervalChanged && !rangeChanged) return;
     const seriesPts = [...seriesIds].map((id) => data[id]?.display ?? []);
@@ -420,9 +430,18 @@ export function useDocChart(
     // 只给截止日、且它早于共同时段起点时,起点退到最早有数据的那天(否则区间反向,lw 会抛)
     const start = range && to && range.from < to ? range.from : earliest;
     const from = fit === 'common' ? undefined : (fit.from ?? start);
-    const target = view.range ?? (fit === 'common' ? range : from && to && from < to && { from, to });
-    if (target) chart.timeScale().setVisibleRange(snapToPeriod(target, interval, allSevenDay(view)));
-    else chart.timeScale().fitContent();
+    // 文档的 range 没写止日 = 到最新
+    const docRange = view.range &&
+      latest &&
+      view.range.from < (view.range.to ?? latest) && { from: view.range.from, to: view.range.to ?? latest };
+    const target = docRange || (fit === 'common' ? range : from && to && from < to && { from, to });
+    const ts = chart.timeScale();
+    const align = () =>
+      target ? ts.setVisibleRange(snapToPeriod(target, interval, allSevenDay(view))) : ts.fitContent();
+    if (ts.width() > 0) {
+      pendingAlignRef.current = null;
+      align();
+    } else pendingAlignRef.current = align;
   }, [view, data, interval, fit]);
 
   // 纵轴显示模式(倒轴 / 对数)与上下留白。放在结构与数据之后:对数要看数据,轴上有 ≤0 的值就按普通坐标画。

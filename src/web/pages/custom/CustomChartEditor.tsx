@@ -47,7 +47,11 @@ export function CustomChartEditor({ blockId, saved, crumb, interval, header, onC
       {header({ left, right })}
       <div className="min-h-0 flex-1 p-4">
         {draft.initial && (
-          <ChartEditor key={blockId} interval={interval} store={{ initial: draft.initial, save: draft.setDraft }} />
+          <ChartEditor
+            key={blockId}
+            interval={interval}
+            store={{ initial: draft.initial, save: draft.setDraft, bindView: draft.bindView }}
+          />
         )}
       </div>
       {dialog}

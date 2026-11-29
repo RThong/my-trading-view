@@ -170,10 +170,12 @@ export const DEFAULT_MARGINS: Margins = { top: 20, bottom: 8 };
 export const MAX_MARGIN = 25;
 
 /**
- * 横轴可视区(YYYY-MM-DD,from < to)。打开 / 导入 / 出图时跳到这段(同 TradingView「Go to › Custom range」),
- * 之后缩放归用户、不写回(用户定 2026-11-23,TradingView 也不把缩放位置存进图里)。只能在 JSON 里写
+ * 横轴可视区(YYYY-MM-DD,from < to)。打开 / 导入 / 出图时跳到这段(同 TradingView「Go to › Custom range」)。
+ * to 缺省 = 到最新(有新数据时跟着往右走,不停在保存那天)。
+ * 图表编辑 tab 里缩放归用户、不写回(用户定 2026-11-23,TradingView 也不把缩放位置存进图里);
+ * 自建 tab 的图点「完成」时把当时看到的区间写进来(用户定 2026-11-29:打开时要回到编辑时看的那段)
  */
-export type ViewRange = { from: string; to: string };
+export type ViewRange = { from: string; to?: string };
 
 /** title:整张图的标题(导出图片时写在顶上);没有就不写这个字段。margins:等于默认就不写。range:没有 = 对准各线共同时段 */
 export type ChartDoc = { v: 1; title?: string; margins?: Margins; range?: ViewRange; panes: Pane[] };
@@ -837,7 +839,9 @@ function canonicalMargins(m: unknown): Margins | undefined {
 }
 
 function canonicalRange(r: unknown): ViewRange | undefined {
-  if (!isObj(r) || !isDate(r.from) || !isDate(r.to) || r.from >= r.to) return undefined;
+  if (!isObj(r) || !isDate(r.from)) return undefined;
+  if (r.to === undefined) return { from: r.from };
+  if (!isDate(r.to) || r.from >= r.to) return undefined;
 
   return { from: r.from, to: r.to };
 }
