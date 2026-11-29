@@ -671,3 +671,10 @@ export function fundKey(ticker: string, kind: FundKind): FundSeries {
 export const FUND_KEY_PREFIX = 'fund:';
 export const SEC_BUYER_FCF_KEY: FundSeries = 'fund:buyerFcf';
 export const SEC_BUYER_FCFQ_KEY: FundSeries = 'fund:buyerFcfQ';
+/** 买方合计 capex ÷ 合计 OCF(%):TTM / 单季。 */
+export const SEC_BUYER_CAPEX_OCF_KEY: FundSeries = 'fund:buyerCapexOcf';
+export const SEC_BUYER_CAPEX_OCFQ_KEY: FundSeries = 'fund:buyerCapexOcfQ';
+/** 买方合计融资三条(TTM,百万美元):净股东回报 / 净债务及其他融资 / SBC。 */
+export const SEC_BUYER_SHR_RET_KEY: FundSeries = 'fund:buyerShareholderReturn';
+export const SEC_BUYER_DEBT_FIN_KEY: FundSeries = 'fund:buyerDebtFinancing';
+export const SEC_BUYER_SBC_KEY: FundSeries = 'fund:buyerSbc';

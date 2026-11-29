@@ -1,7 +1,7 @@
 import { test, expect } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { migrate } from '../storage/db';
-import { getMarketSeries } from '../storage/repository';
+import { getMarketSeries, insertMarketSeries } from '../storage/repository';
 import { updateIsm, ISM_SERIES, staleSectors } from './ismSnapshot';
 import type { IsmCandidate, IsmRelease } from '../fetchers/ismPrn';
 
@@ -16,8 +16,13 @@ function rel(month: string, prevMonth: string, cur: number, prev: number): IsmRe
     sector: 'mfg',
     month,
     prevMonth,
-    pmi: { cur, prev },
-    prices: { cur: cur + 10, prev: prev + 10 },
+    values: {
+      pmi: { cur, prev },
+      prices: { cur: cur + 10, prev: prev + 10 },
+      newOrders: { cur: cur + 1, prev: prev + 1 },
+      employment: { cur: cur - 1, prev: prev - 1 },
+      inventories: { cur: cur - 2, prev: prev - 2 },
+    },
   };
 }
 
@@ -71,6 +76,18 @@ test('updateIsm:slug 已带(扇区, 月)且库里有 → 不拉正文;稳态每�
 
   expect(again.pulled).toEqual([]);
   expect(r.skipped).toBe(1);
+});
+
+test('updateIsm:库里只有 PMI 没有新分项的月份不算「已有」,照样拉正文补齐', async () => {
+  const db = freshDb();
+  const aug: IsmCandidate = { path: '/aug', hint: { sector: 'mfg', month: '2026-08-01' } };
+  insertMarketSeries(db, [{ seriesId: 'ISM_MFG_PMI', obsDate: '2026-08-01', value: 54.6 }]);
+
+  const run = fake([[aug]], { '/aug': rel('2026-08-01', '2026-07-01', 54.6, 55.6) });
+  await updateIsm(db, { fetcher: run.fetcher });
+
+  expect(run.pulled).toEqual(['/aug']);
+  expect(getMarketSeries(db, ISM_SERIES.mfg.newOrders).at(-1)).toEqual({ date: '2026-08-01', value: 55.6 });
 });
 
 test('updateIsm:第一页一篇月报都认不出来 → 抛错(否则 job 天天 success、面板永远停住)', async () => {

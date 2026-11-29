@@ -2,6 +2,11 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import {
   aggregateFcf,
+  aggregateRatio,
+  extractFinancing,
+  financingGaps,
+  deriveFinancing,
+  ZERO_FILL_TAG,
   calendarQuarter,
   collectPeriods,
   deriveSeries,
@@ -801,5 +806,148 @@ describe('ocf 两档并存(终止经营)—— AMD FY2025 实测形态', () => {
       SalesRevenueNet: [row('2024-12-29', '2025-06-28', 90)],
     });
     expect(tagConflicts(clash).map((c) => c.concept)).toEqual(['revenue']);
+  });
+});
+
+describe('aggregateRatio', () => {
+  test('先求和再相除;缺一家的季度不出点', () => {
+    const q = (fiscalQ: string, date: string, value: number) => ({ fiscalQ, date, value });
+    const capex = new Map([
+      ['A', [q('2025Q1', '2025-03-31', 10), q('2025Q2', '2025-06-30', 30)]],
+      ['B', [q('2025Q1', '2025-03-29', 90)]],
+    ]);
+    const ocf = new Map([
+      ['A', [q('2025Q1', '2025-03-31', 100), q('2025Q2', '2025-06-30', 60)]],
+      ['B', [q('2025Q1', '2025-03-29', 100)]],
+    ]);
+
+    // (10 + 90) / (100 + 100) = 50%,而比值平均是 (10% + 90%) / 2 —— 碰巧相等,换一组不等的:
+    expect(aggregateRatio(capex, ocf)).toEqual([{ date: '2025-03-31', value: 50 }]);
+
+    ocf.set('B', [q('2025Q1', '2025-03-29', 300)]);
+    expect(aggregateRatio(capex, ocf)).toEqual([{ date: '2025-03-31', value: 25 }]);
+  });
+});
+
+describe('融资科目', () => {
+  const row = (tag: string, start: string, end: string, val: number) => ({
+    start,
+    end,
+    val,
+    accn: 'a',
+    form: '10-Q',
+    filed: '2026-10-29',
+    tag,
+  });
+  const facts = (rows: ReturnType<typeof row>[]) => ({
+    facts: {
+      'us-gaap': Object.fromEntries(
+        [...new Set(rows.map((r) => r.tag))].map((t) => [t, { units: { USD: rows.filter((r) => r.tag === t) } }]),
+      ),
+    },
+  });
+  const FIN = 'NetCashProvidedByUsedInFinancingActivities';
+  const EQ = 'ProceedsFromIssuanceOfCommonStock';
+
+  test('Q1 那份没列发股、H1 才开始列 → Q1 补 0,H1 − 0 差分出 Q2(GOOGL 2026 的真实形状)', () => {
+    const f = facts([
+      row(FIN, '2025-07-01', '2025-09-30', -5e9),
+      row(FIN, '2026-01-01', '2026-03-31', -1e9),
+      row(FIN, '2026-01-01', '2026-06-30', 20e9),
+      row(EQ, '2025-07-01', '2025-09-30', 0),
+      row(EQ, '2026-01-01', '2026-06-30', 30e9),
+    ]);
+    const eq = extractFinancing('X', f).filter((r) => r.concept === 'equityCommon');
+
+    expect(eq.map((r) => [r.periodEnd, r.value, r.tagUsed])).toEqual([
+      ['2025-09-30', 0, EQ],
+      ['2026-03-31', 0, ZERO_FILL_TAG],
+      ['2026-06-30', 30e9, EQ],
+    ]);
+  });
+
+  test('上次报值非 0 却突然没了 → 不补,financingGaps 报出来;从没报过的科目全补 0', () => {
+    const f = facts([
+      row(FIN, '2026-01-01', '2026-03-31', -1e9),
+      row(FIN, '2026-04-01', '2026-06-30', -1e9),
+      row('PaymentsForRepurchaseOfCommonStock', '2026-01-01', '2026-03-31', 4e9),
+      row('ShareBasedCompensation', '2026-01-01', '2026-03-31', 1e9),
+      row('ShareBasedCompensation', '2026-01-01', '2026-06-30', 2e9),
+    ]);
+    const rows = extractFinancing('X', f);
+    // 缺口按 ocf 季度判:finCf 换了链外 tag 时也查得出来
+    const ocf = ['2026-03-31', '2026-06-30', '2026-09-30'].map((e) => ({ ...rows[0]!, concept: 'ocf', periodEnd: e }));
+
+    expect(rows.filter((r) => r.concept === 'buyback').map((r) => r.periodEnd)).toEqual(['2026-03-31']);
+    expect(rows.filter((r) => r.concept === 'equityPref').map((r) => r.value)).toEqual([0, 0]);
+    expect(financingGaps([...rows, ...ocf]).sort()).toEqual(
+      [
+        'buyback@2026-06-30',
+        'buyback@2026-09-30',
+        'dividends@2026-09-30',
+        'equityCommon@2026-09-30',
+        'equityPref@2026-09-30',
+        'finCf@2026-09-30',
+        'sbc@2026-09-30',
+      ].sort(),
+    );
+  });
+
+  test('首报之前:首报值非 0 → 不补(那段多半用的是链外 tag);首报值为 0 → 补', () => {
+    const fin = [row(FIN, '2014-01-01', '2014-03-31', -1e9), row(FIN, '2014-04-01', '2014-06-30', -1e9)];
+    const nonzero = extractFinancing('X', facts([...fin, row(EQ, '2014-04-01', '2014-06-30', 2e9)]));
+    const zero = extractFinancing('X', facts([...fin, row(EQ, '2014-04-01', '2014-06-30', 0)]));
+    const eqEnds = (rows: typeof nonzero) => rows.filter((r) => r.concept === 'equityCommon').map((r) => r.periodEnd);
+
+    expect(eqEnds(nonzero)).toEqual(['2014-06-30']);
+    expect(eqEnds(zero)).toEqual(['2014-03-31', '2014-06-30']);
+  });
+
+  test('FIN_ZERO_BEFORE 登记的豁免段:首报非 0 之前也补 0(GOOGL 2024 年前没有股息)', () => {
+    const DIV = 'PaymentsOfDividends';
+    const f = facts([
+      row(FIN, '2023-10-01', '2023-12-31', -1e9),
+      row(FIN, '2024-04-01', '2024-06-30', -1e9),
+      row(DIV, '2024-04-01', '2024-06-30', 2.5e9),
+    ]);
+    const div = extractFinancing('GOOGL', f).filter((r) => r.concept === 'dividends');
+
+    expect(div.map((r) => [r.periodEnd, r.value])).toEqual([
+      ['2023-12-31', 0],
+      ['2024-06-30', 2.5e9],
+    ]);
+  });
+
+  test('deriveFinancing:净股东回报 = 回购 + 股息 − 发股;净债务 = 筹资现金流 + 净股东回报', () => {
+    const q = (concept: string, periodEnd: string, fiscalQ: string, value: number) => ({
+      ticker: 'X',
+      concept,
+      periodEnd,
+      fiscalQ,
+      value: value * 1e6,
+      tagUsed: '',
+      form: '',
+      accn: '',
+      filed: '',
+    });
+    const quarters = [
+      ['2025-03-31', '2025Q1'],
+      ['2025-06-30', '2025Q2'],
+      ['2025-09-30', '2025Q3'],
+      ['2025-12-31', '2025Q4'],
+    ] as const;
+    const rows = quarters.flatMap(([e, fq]) => [
+      q('buyback', e, fq, 10),
+      q('dividends', e, fq, 5),
+      q('equityCommon', e, fq, 1),
+      q('equityPref', e, fq, 0),
+      q('finCf', e, fq, -20), // −14 回馈股东 + (−6) 净还债
+      q('sbc', e, fq, 3),
+    ]);
+    const d = deriveFinancing(rows);
+
+    expect(d.shareholderReturnTtm.map((p) => p.value)).toEqual([56]);
+    expect(d.debtFinancingTtm.map((p) => p.value)).toEqual([-24]);
+    expect(d.sbcTtm.map((p) => p.value)).toEqual([12]);
   });
 });

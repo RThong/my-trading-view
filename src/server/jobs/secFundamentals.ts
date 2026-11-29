@@ -9,23 +9,38 @@ import {
   putSecProcessedFiled,
   putSecWatermark,
   getMarketSeriesByPrefix,
+  insertSecFactsRaw,
   type MarketSeriesRow,
 } from '../storage/repository';
+import type { CompanyFacts } from '../analytics/secFundamentals';
 import { createSecFetcher, type LatestFiling } from '../fetchers/secXbrl';
 import {
   extractFundamentals,
+  extractFinancing,
+  financingFactsRaw,
+  financingGaps,
+  deriveFinancing,
+  FIN_CONCEPTS,
+  BUYER_SHR_RET_SERIES,
+  BUYER_DEBT_FIN_SERIES,
+  BUYER_SBC_SERIES,
+  FIN_INSTANCE_ELEMENTS,
+  ZERO_FILL_TAG,
   financeLeaseShare,
   parseXbrlInstance,
   mergeFacts,
   segmentCumulativeFill,
   deriveSeries,
   aggregateFcf,
+  aggregateRatio,
   seriesId,
   trailingContiguous,
   capexScopeOf,
   tagConflicts,
   BUYER_FCF_SERIES,
   BUYER_FCFQ_SERIES,
+  BUYER_CAPEX_OCF_SERIES,
+  BUYER_CAPEX_OCFQ_SERIES,
   CONCEPTS,
   type DerivedSeries,
   type QuarterPoint,
@@ -61,6 +76,7 @@ import {
 type Fetcher = Pick<ReturnType<typeof createSecFetcher>, 'latestFiling' | 'companyFacts' | 'filingInstance'>;
 
 const SEC_SERIES_PREFIX = 'SEC_';
+const FIN_SET: ReadonlySet<string> = new Set(FIN_CONCEPTS);
 const SEC_SERIES_PREFIX_ESCAPED = 'SEC\\_'; // LIKE 的 `_` 是通配符,转义后才是字面下划线
 function key(r: MarketSeriesRow) {
   return `${r.seriesId}@${r.obsDate}=${r.value}`;
@@ -104,6 +120,21 @@ const DERIVED_BY_KIND: Record<SecKind, { id: SeriesKind; pick: (d: DerivedSeries
   capexCloud: { id: 'CAPEXCLOUD', pick: (d) => d.capexCloud },
 };
 
+/**
+ * 融资科目落库:先删这家所有补 0 行再写 —— 补不补 0 取决于上一期的值,上一期被重述成非 0 后,
+ * 旧的补 0 行已不成立,只 upsert 删不掉它,financingGaps 还会以为那一季是齐的。
+ * rawFrom = 这一轮真正拉到的原始 facts(companyfacts 或单份实例),每个申报版本另存进 sec_facts_raw。
+ */
+function writeFinancing(db: Database, ticker: string, facts: CompanyFacts, rawFrom: CompanyFacts): number {
+  const rows = extractFinancing(ticker, facts);
+  db.transaction(() => {
+    db.run('DELETE FROM sec_fundamentals WHERE ticker = ? AND tag_used = ?', [ticker, ZERO_FILL_TAG]);
+    insertSecFundamentals(db, rows);
+    insertSecFactsRaw(db, financingFactsRaw(ticker, rawFrom));
+  })();
+  return rows.length;
+}
+
 export function writeDerivedSecSeries(
   db: Database,
   active: string[],
@@ -137,8 +168,10 @@ export function writeDerivedSecSeries(
   const problems = all
     .filter(([, rows]) => rows.length > 0)
     .flatMap(([ticker, rows]) => {
-      const latest = rows.at(-1)?.periodEnd;
-      const present = new Set(rows.filter((r) => r.periodEnd === latest).map((r) => r.concept));
+      // 融资科目不参与(它们缺了不报警,且期末可能比合并科目新,会把「最新一期」带偏)
+      const core = rows.filter((r) => !FIN_SET.has(r.concept));
+      const latest = core.at(-1)?.periodEnd;
+      const present = new Set(core.filter((r) => r.periodEnd === latest).map((r) => r.concept));
       // 分部科目**一律算必需**:声明了 SEGMENT_FACTS 就意味着「这家该有这条线」。
       // 它是整条链上最容易静默断掉的一档 —— 成员改名 / 命名空间前缀变体 / 实例结构变了,
       // 任何一种都只让正则失配、抽出 0 行,而合并科目照常推进水位 → job 绿灯、面板少一格。
@@ -259,10 +292,83 @@ export function writeDerivedSecSeries(
   const aggregate = aggregateFcf(new Map(buyers.filter(([, d]) => d.fcfTtm.length > 0).map(([t, d]) => [t, d.fcfTtm])));
   // 单季合计同一套日历季度对齐;它是判据的早期读数(TTM 要四季累积才跌破零轴)。
   const aggregateQ = aggregateFcf(new Map(buyers.filter(([, d]) => d.fcfQ.length > 0).map(([t, d]) => [t, d.fcfQ])));
+  // capex ÷ OCF 合计:成员与 FCF 合计同一批(算得出 FCF 的那几家),否则两格零轴 / 比值的成员不一致。
+  const ttmMembers = buyers.filter(([, d]) => d.fcfTtm.length > 0);
+  const qMembers = buyers.filter(([, d]) => d.fcfQ.length > 0);
+  const pickBy = (rows: typeof buyers, pick: (d: DerivedSeries) => QuarterPoint[]) =>
+    new Map(rows.map(([t, d]) => [t, pick(d)]));
+  const capexOcf = aggregateRatio(
+    pickBy(ttmMembers, (d) => d.capexTtm),
+    pickBy(ttmMembers, (d) => d.ocfTtm),
+  );
+  const capexOcfQ = aggregateRatio(
+    pickBy(qMembers, (d) => d.capexQ),
+    pickBy(qMembers, (d) => d.ocfQ),
+  );
+  // 融资三条(净股东回报 / 净债务及其他融资 / SBC)的买方合计。同 FCF 合计:一个 TTM 点都算不出的那家排除并报出,
+  // 否则 aggregateFcf「缺一家不出点」会让整条线变空;SBC 腿独立,成员单独判。
+  // 一行融资科目都没有 = 这家还没用带融资抽取的版本抓过(水位没动就不会重拉),或融资 tag 一个都对不上链。
+  // 同 FCF 合计:被排除出合计线必须报出来(升级后第一轮会黄,跑一次 `aiChainFundamentals.ts --force <TICKER>` 即消)。
+  const finMissing = loaded.filter(([t, rows]) => isAggregateMember(t) && !rows.some((r) => FIN_SET.has(r.concept)));
+  problems.push(
+    ...finMissing.map(([t]) => ({
+      ticker: t,
+      message: `${t}: 库里没有融资科目行,已排除出买方融资合计线 —— 先 --force 重抓;仍没有就是融资 tag 对不上 FIN_CHAINS`,
+    })),
+  );
+  const finLoaded = loaded.filter(([t, rows]) => isAggregateMember(t) && rows.some((r) => FIN_SET.has(r.concept)));
+  const finByBuyer = finLoaded.map(([t, rows]) => [t, deriveFinancing(rows)] as const);
+  const finAgg = (pick: (f: ReturnType<typeof deriveFinancing>) => QuarterPoint[]) =>
+    aggregateFcf(new Map(finByBuyer.filter(([, f]) => pick(f).length > 0).map(([t, f]) => [t, pick(f)])));
+  problems.push(
+    ...finByBuyer.flatMap(([t, f]) =>
+      (
+        [
+          ['净股东回报', f.shareholderReturnTtm],
+          ['SBC', f.sbcTtm],
+        ] as const
+      )
+        .filter(([, pts]) => pts.length === 0)
+        .map(([name]) => ({
+          ticker: t,
+          message: `${t}: 一个 TTM ${name}点都算不出,已排除出买方融资合计线(检查融资科目的 tag)`,
+        })),
+    ),
+  );
+  // 融资科目最近几季还缺着(可补 0 的 = 上次报值非 0 却没了;finCf / sbc = 多半换了链外 tag);不报的话合计线会静默停在那一季
+  problems.push(
+    ...finLoaded.flatMap(([t, rows]) => {
+      const gaps = financingGaps(rows);
+      return gaps.length
+        ? [
+            {
+              ticker: t,
+              message:
+                `${t}: 融资科目最近几季缺 ${gaps.join(', ')}(回购 / 股息 / 发股只在上次报值为 0 时补 0,这里没补;finCf / sbc 缺多半是换了 tag)—— ` +
+                '可能换了 tag(补进 FIN_CHAINS),也可能真停了(核报表原文后再定),买方融资合计线停在缺口前',
+            },
+          ]
+        : [];
+    }),
+  );
+
   const desired = [
     ...perTicker,
+    ...finAgg((f) => f.shareholderReturnTtm).map((p) => ({
+      seriesId: BUYER_SHR_RET_SERIES,
+      obsDate: p.date,
+      value: p.value,
+    })),
+    ...finAgg((f) => f.debtFinancingTtm).map((p) => ({
+      seriesId: BUYER_DEBT_FIN_SERIES,
+      obsDate: p.date,
+      value: p.value,
+    })),
+    ...finAgg((f) => f.sbcTtm).map((p) => ({ seriesId: BUYER_SBC_SERIES, obsDate: p.date, value: p.value })),
     ...aggregate.map((p) => ({ seriesId: BUYER_FCF_SERIES, obsDate: p.date, value: p.value })),
     ...aggregateQ.map((p) => ({ seriesId: BUYER_FCFQ_SERIES, obsDate: p.date, value: p.value })),
+    ...capexOcf.map((p) => ({ seriesId: BUYER_CAPEX_OCF_SERIES, obsDate: p.date, value: p.value })),
+    ...capexOcfQ.map((p) => ({ seriesId: BUYER_CAPEX_OCFQ_SERIES, obsDate: p.date, value: p.value })),
   ];
 
   const stored = getMarketSeriesByPrefix(db, SEC_SERIES_PREFIX);
@@ -347,7 +453,7 @@ export async function updateSecFundamentals(
       // 「--force 单跑那一家」(文档推荐的核对方式)就会把一份已处理过的申报判成 failed。
       let localFiled = getSecProcessedFiled(db, ticker);
       if (localFiled === null) {
-        localFiled = getLatestSecFiled(db, ticker);
+        localFiled = getLatestSecFiled(db, ticker, FIN_CONCEPTS);
         if (localFiled) putSecProcessedFiled(db, ticker, localFiled);
       }
 
@@ -363,13 +469,13 @@ export async function updateSecFundamentals(
       // 响应降级成空 JSON),最新一期仍是那条旧的、四科目齐全的期 → 体检一条不报 → 绿灯 +
       // 水位不前进 + 每周白拉几 MB。稳态下(库早就有数据)这是唯一会发生的形态。
       // 落库**前**的最新期末:advanced() 靠「它有没有变大」判断这一轮是不是真吃进了新一季。
-      const periodEndBefore = getLatestSecPeriodEnd(db, ticker);
+      const periodEndBefore = getLatestSecPeriodEnd(db, ticker, FIN_CONCEPTS);
 
       // **在拉 companyfacts 之前**抓一次:库里是不是已经吃进过这一份申报的行。
       // 只给分部公司的「实例重试轮」当指纹用 —— 上一轮 companyfacts 已经落了行、期末已经前进,
       // 所以重试那一轮 advanced() 必然为 false,没有这个指纹就永远判不出「其实已经处理完了」。
       // 必须在 insert 之前抓,之后抓恒为真。
-      const seenThisFiling = (getLatestSecFiled(db, ticker) ?? '') >= latest.filed;
+      const seenThisFiling = (getLatestSecFiled(db, ticker, FIN_CONCEPTS) ?? '') >= latest.filed;
 
       const companyFacts = await sec.companyFacts(cikOf(ticker)!);
 
@@ -400,6 +506,8 @@ export async function updateSecFundamentals(
       const rows = extractFundamentals(ticker, companyFacts);
       insertSecFundamentals(db, rows);
       rowsWritten += rows.length;
+      // 融资科目(G 项)走自己的抽取(补 0 规则见 analytics 的 zeroFill),原始事实每个申报版本另存一份
+      rowsWritten += writeFinancing(db, ticker, companyFacts, companyFacts);
 
       // 判据是「**最新期末有没有往前走**」,不是 rows.length、也不是 MAX(filed) / accn:
       //  · rows.length 盖不住「拉到了但新那一期没解析出来」(库里已有历史时它恒 > 0)。
@@ -421,7 +529,9 @@ export async function updateSecFundamentals(
       const isAmendment = latest.form.endsWith('/A');
       const alreadyProcessed = (getSecProcessedFiled(db, ticker) ?? '') >= latest.filed;
       const advanced = () =>
-        isAmendment || alreadyProcessed || (getLatestSecPeriodEnd(db, ticker) ?? '') > (periodEndBefore ?? '');
+        isAmendment ||
+        alreadyProcessed ||
+        (getLatestSecPeriodEnd(db, ticker, FIN_CONCEPTS) ?? '') > (periodEndBefore ?? '');
 
       // 读申报实例的两个理由,**性质完全不同**:
       //  ① companyfacts 落后于 submissions —— 临时的,稳态下这个分支零开销。
@@ -438,13 +548,15 @@ export async function updateSecFundamentals(
         try {
           const stored = getSecFundamentals(db, ticker);
           const xml = await sec.filingInstance(cikOf(ticker)!, latest.accn);
-          const patch = parseXbrlInstance(xml, latest, {}, segments);
+          // 融资元素一并认:companyfacts 落后时最新一季的融资行也只能从实例来,否则要等下一份申报才补上
+          const patch = parseXbrlInstance(xml, latest, FIN_INSTANCE_ELEMENTS, segments);
           // 10-K 的分部数只有全年,减掉的 9M 在上一份 10-Q 的实例里(companyfacts 永远没有)——
           // 用库里已有的单季行把它加回来,否则每年 Q4 静默缺一格。见 segmentCumulativeFill。
           const base = mergeFacts(companyFacts, patch);
           const patched = extractFundamentals(ticker, mergeFacts(base, segmentCumulativeFill(base, stored)));
           insertSecFundamentals(db, patched);
           rowsWritten += patched.length;
+          rowsWritten += writeFinancing(db, ticker, base, patch);
           // 只有**真的是来兜底**的那次才记进 fallback:②的读取是常态,记了会让日志天天有一行
           // 「走了兜底」,而那个词在这里的意思是「companyfacts 落后了」,看的人会去查一个不存在的病。
           if (wasBehind && advanced()) fallback.push(`${ticker}(${latest.form} ${latest.filed})`);

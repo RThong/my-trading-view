@@ -134,6 +134,9 @@ function stubFetcher(filed: string | null, onFacts?: (cik: string) => void) {
 const BOTH = { tickers: ['NVDA', 'MSFT'], activeTickers: ['NVDA', 'MSFT'] };
 const SELLER_ONLY = { tickers: ['NVDA'], activeTickers: ['NVDA'] };
 
+/** 夹具没带融资科目时买方必报的那条(见「买方库里一行融资科目都没有」用例)。 */
+const NO_FIN = /库里没有融资科目行/;
+
 describe('sec fundamentals job', () => {
   test('首次跑:落单季行 + 每家三条派生量', async () => {
     const db = freshDb();
@@ -358,8 +361,17 @@ describe('sec fundamentals job', () => {
     };
 
     const r = await updateSecFundamentals(db, { ...BOTH, fetcher: boom });
-    expect(r.failed).toEqual(['NVDA: network down']);
+    // 夹具里没有融资科目 → 买方 MSFT 另报一条「没有融资行」(见下一个用例),这里只看抓取失败
+    expect(r.failed.filter((f) => !NO_FIN.test(f))).toEqual(['NVDA: network down']);
     expect(r.fetched).toEqual(['MSFT']); // 后一家照常跑完
+    db.close();
+  });
+
+  test('买方库里一行融资科目都没有 → 报出来(被排除出融资合计线不能静默)', async () => {
+    const db = freshDb();
+    const r = await updateSecFundamentals(db, { ...BOTH, fetcher: stubFetcher('2026-02-25') });
+
+    expect(r.failed.filter((f) => NO_FIN.test(f))).toEqual([expect.stringMatching(/^MSFT: 库里没有融资科目行/)]);
     db.close();
   });
 
@@ -823,7 +835,7 @@ describe('分部公司:实例读取失败不推进水位(下一轮要能自愈)'
     // ⚠️ 重试轮**必须真的把水位推过去**,否则就从「一个洞」换成了「永久红灯 + 每轮重拉几 MB」。
     // 这里最容易错:重试轮 advanced() 恒为 false(上一轮 companyfacts 已经把新一期落库了),
     // 拿它当通过条件的话,水位永远停在上一份,而且还会报一条指向「tag 链变了」的错诊断。
-    expect(retry.failed).toEqual([]);
+    expect(retry.failed.filter((f) => !NO_FIN.test(f))).toEqual([]); // 夹具没有融资科目,那条另有用例
     expect(retry.fetched).toEqual(['GOOGL']);
 
     const settled = await updateSecFundamentals(db, { ...GOOGL, fetcher: flaky('2026-05-20', NEXT_Q, Q1, false) });

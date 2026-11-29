@@ -3,7 +3,15 @@ import { secFiledNote, secLagNote, secTrimNote, type FundDim, type RegimeData } 
 import { fundamentalDoc } from '../../pages/regimeDims';
 import { parseChartDoc } from '../chartDoc/chartDoc';
 import { seriesDef } from '../chartDoc/registry';
-import { ACTIVE_TICKERS, fundKey, kindsOf, SEC_BUYER_FCF_KEY, SEC_BUYER_FCFQ_KEY } from '../../../shared/aiChain';
+import {
+  ACTIVE_TICKERS,
+  fundKey,
+  kindsOf,
+  SEC_BUYER_FCF_KEY,
+  SEC_BUYER_FCFQ_KEY,
+  SEC_BUYER_CAPEX_OCF_KEY,
+  SEC_BUYER_SHR_RET_KEY,
+} from '../../../shared/aiChain';
 import { REGIME_SERIES } from '../../../shared/regimeSeries';
 
 // 基本面 dim 的格子(一格一条线):取出测试关心的几项
@@ -177,8 +185,8 @@ test('REGIME_SERIES:无重复、无 fund: 前缀(动态键不进枚举)', () => 
 // 买方合计那两条聚合键**不走 kindsOf**,所以上面「每家的 panes 与 kindsOf 一一对应」那条
 // (只遍历 ACTIVE_TICKERS)覆盖不到它;而类型也挡不住 —— `FundSeries` 是 `fund:${string}`,
 // 前缀对就通过。键写错 = 永远空白的一格,编译过、测试过、只有打开面板才看得见。
-test('fundamentals:buyer 的 pane key 是后端真会产的那两条', () => {
-  const emitted = new Set([SEC_BUYER_FCF_KEY, SEC_BUYER_FCFQ_KEY]);
+test('fundamentals:buyer 的 pane key 是后端真会产的那几条', () => {
+  const emitted = new Set([SEC_BUYER_FCF_KEY, SEC_BUYER_FCFQ_KEY, SEC_BUYER_CAPEX_OCF_KEY, SEC_BUYER_SHR_RET_KEY]);
   const keys = dimPanes('fundamentals:buyer').map((p) => p.key);
 
   expect(new Set(keys)).toEqual(emitted);

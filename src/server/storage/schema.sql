@@ -82,6 +82,23 @@ CREATE TABLE IF NOT EXISTS sec_fundamentals (
 );
 CREATE INDEX IF NOT EXISTS idx_sec_fundamentals_ticker ON sec_fundamentals(ticker);
 
+-- SEC 融资科目的**原始事实,每个申报版本都留**(sec_fundamentals 只留链序赢、filed 最新的那个单季值,
+-- 重述后旧值就没了,不能做 point-in-time 回测)。一行 = companyfacts 里的一条事实:哪个 tag、哪个期间、
+-- 哪份申报(accn / filed)报的什么数。只存 analytics/secFundamentals 的 FIN_CHAINS 里那些 tag,
+-- 期间是**原始的**(含 H1 / 9M / FY 累计),没差分、没补 0。目前没有读者,留着给回测。
+CREATE TABLE IF NOT EXISTS sec_facts_raw (
+    ticker       TEXT NOT NULL,
+    tag          TEXT NOT NULL,
+    period_start TEXT NOT NULL,
+    period_end   TEXT NOT NULL,
+    value        REAL NOT NULL,      -- 基础货币单位(美元),同 sec_fundamentals
+    form         TEXT NOT NULL,
+    accn         TEXT NOT NULL,
+    filed        TEXT NOT NULL,
+    fetched_at   TEXT NOT NULL,
+    PRIMARY KEY (ticker, tag, period_start, period_end, accn)
+);
+
 -- SEC submissions 的远端水位:每轮 job 无条件记「远端最新 10-Q/10-K 的申报日」(拉不拉
 -- companyfacts 都记)。为什么单独存:光看 sec_fundamentals 分不清「这家还没到财报期」和
 -- 「财报已交但 companyfacts 还没吃进」—— 各家财年季末天然错开两三个月,日期差本身不构成

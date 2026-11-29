@@ -19,7 +19,11 @@ import { fetchMoveSeries } from '../fetchers/moveIndex';
 import { fetchShillerCape } from '../fetchers/capeShiller';
 import { fetchHlwRstar } from '../fetchers/nyfedRstar';
 import { fetchAcmTermPremium } from '../fetchers/nyfedAcm';
-import { fetchTreasuryCurve } from '../fetchers/usTreasuryPar';
+import { fetchTreasuryCurve, fetchTreasuryRealCurve } from '../fetchers/usTreasuryPar';
+import { excessCapeYield } from '../analytics/ecy';
+import { capeDaily } from '../analytics/capeDaily';
+import { lastClosedTradingDate } from '../analytics/tradingCalendar';
+import { fetchShillerData, type ShillerData } from '../fetchers/shillerData';
 import { fetchHormuzTransits } from '../fetchers/portwatch';
 import { fetchMofWeeklyFlows } from '../fetchers/mofSecurities';
 import { fetchFinraMargin } from '../fetchers/finraMargin';
@@ -222,6 +226,12 @@ async function fetchFresh(prev: RegimeCached | undefined): Promise<{ value: Regi
     sepMedianLr: fredSeries('FEDTARMDLR'),
     // 官方失业率(月频 %),「宏观 · 就业」里和 CFLMI 的流量一致失业率对照
     unrate: fredSeries('UNRATE', MACRO_HISTORY_START_DATE),
+    // 首次 / 持续申领失业金(周频,人,季调;周截止日周六,周四发首次、持续晚一周)
+    icsa: fredSeries('ICSA', MACRO_HISTORY_START_DATE),
+    ccsa: fredSeries('CCSA', MACRO_HISTORY_START_DATE),
+    // 核心资本品(非国防、剔飞机)新订单 / 出货(月频,百万美元,季调;Census M3,约次月底发)
+    coreCapexOrders: fredSeries('NEWORDER', MACRO_HISTORY_START_DATE),
+    coreCapexShipments: fredSeries('ANXAVS', MACRO_HISTORY_START_DATE),
     // 实际 GDP 环比年化(季频 %,BEA)。FRED 把季度记在季初(2026-07-01 = Q3),改落季末(fetchers/quarter 的约定):
     // 落季初会让读数比季度结束还早三个月出现在图上
     gdpReal: fredSeries('A191RL1Q225SBEA', MACRO_HISTORY_START_DATE).then((rows) =>
@@ -276,6 +286,8 @@ async function fetchFresh(prev: RegimeCached | undefined): Promise<{ value: Regi
   const jgbCurveP = fetchJgbCurve('2018-01-01').catch(() => null); // 一次拉,派生 2Y/10Y
   // 美债 par yield(财政部直发,当天新):一次拉,派生 10Y(利率波动率)/ 2Y(日元 carry 利差腿)。
   const ustP = fetchTreasuryCurve().catch(() => null);
+  // TIPS 实际收益率(只取 10Y):ECY = 100/CAPE − 实际 10Y 的减数。2018 起(全站起点)。
+  const ustRealP = fetchTreasuryRealCurve().catch(() => null);
   const jgbVixP = fetchJgbVix('2018-01-01').catch(() => null);
   const cftcJpyP = fetchCftcJpyNet('2018-01-01').catch(() => null);
   // MOF 周度跨境证券流(carry 的资金流上游)。一个 CSV 2005 起全历史 → 不落库
@@ -347,8 +359,10 @@ async function fetchFresh(prev: RegimeCached | undefined): Promise<{ value: Regi
   const mufgBarsP = createYahooFetcher()
     .fetchDailyBars('8306.T', new Date(HISTORY_START_DATE))
     .catch(() => null);
-  // 席勒 CAPE(月频,Robert Shiller 数据集;全历史 1871→今)。
+  // 席勒 CAPE:主源 Shiller 官方 ie_data.xls(shillerdata.com,月频 + 日频自算的 E10),multpl 月度表作兜底 / 对账
+  // (multpl 2026-11-19 起连不上)。Shiller 文件解析失败要出声:那是版式变了,不是网络抖动。
   const capeP = fetchShillerCape().catch(() => null);
+  const shillerP = fetchShillerData().catch(warnNull('Shiller ie_data'));
   // HLW 自然利率 r*(纽约联储,**季频**,一年只发 4 次)。分解式里 L(名义长期中枢)= r* + T5YIFR 的前半。
   // 口径与陷阱见 fetchers/nyfedRstar 的文件头 —— 尤其「r* 是 L 不是减数」那条。
   const rstarP = fetchHlwRstar(HISTORY_START_DATE).catch(() => null);
@@ -455,6 +469,7 @@ async function fetchFresh(prev: RegimeCached | undefined): Promise<{ value: Regi
     coreCoreCpi: coreCoreCpiP,
     mufg: mufgBarsP,
     cape: capeP,
+    shiller: shillerP,
     rstar: rstarP,
     acm: acmP,
     coreInfl: coreInflP,
@@ -490,6 +505,8 @@ async function fetchFresh(prev: RegimeCached | undefined): Promise<{ value: Regi
   const [bojBank, mufgBars, cgpi, coreCoreCpi] = await Promise.all([bojBankP, mufgBarsP, cgpiP, coreCoreCpiP]);
   const [wti, brent, diesel, rbob] = await oilP;
   const tankan = await tankanP;
+  const ustReal = await ustRealP;
+  const shiller = await shillerP;
   const hormuz = await hormuzP;
   const mofFlows = await mofFlowsP;
   const margin = await marginP;
@@ -782,8 +799,48 @@ async function fetchFresh(prev: RegimeCached | undefined): Promise<{ value: Regi
   // 同上判派生后:所有锚点日都早于日频腿首个观测时 sumAtAnchorDates 返回 []。
   put('lProxyHlwT5yifr', sumAtAnchorDates(rstar ?? [], raw.t5yifr ?? []));
   // CAPE 图只画 1990+(全历史 1871 太远、可眼看互联网泡沫);分位窗口更近(前端 pctlSince 2000+)。
-  const cape1990 = cape?.filter((p) => p.date >= '1990-01-01');
+  // 月度 CAPE:Shiller 主站 > multpl > 耶鲁旧址(只到 2023-09,最近几年会缺)。重叠期 multpl 与 Shiller 中位差 0.003,
+  // 最近半年差到 0.5(multpl 用了更新的盈利预估),所以换源时最近几个点会小幅跳动。
+  const shillerMonthly = (only: ShillerData['source'][]) =>
+    shiller && only.includes(shiller.source)
+      ? shiller.rows.flatMap((r) => (r.cape === null ? [] : [{ date: r.date, value: r.cape }]))
+      : [];
+  // 空数组也算拉不到:主源解析成功却一个 CAPE 都没有时要能退到 multpl。
+  // 两个都拉不到时**有上一份就留空**,交给 fillFromPrev 沿用并标「沿用上次」;耶鲁旧址只到 2023-09,
+  // 只在冷启动(没有上一份)时用 —— 否则它「有值」会盖掉更新的上一份,图上最新点悄悄退回三年前。
+  const fresh2 = [shillerMonthly(['shillerdata']), cape ?? []].find((xs) => xs.length);
+  const yale = shillerMonthly(['yale']);
+  const capeSrc = fresh2 ?? (prev?.body.series.cape?.length || !yale.length ? null : yale);
+  const cape1990 = capeSrc?.filter((p) => p.date >= '1990-01-01');
   put('cape', cape1990?.length ? cape1990 : undefined);
+  // 日频 CAPE(见 analytics/capeDaily):只用 Shiller 主站 —— 耶鲁旧址停在 2023-09,拿它往后填会把三年前的 E10 当成今天的。
+  // 价格腿是现有 spx(^GSPC,2006-12 起),所以这条也从 2006-12 起。
+  const shillerFresh = shiller?.source === 'shillerdata' ? shiller.rows : null;
+  // 只用已收盘的交易日:美股盘中 Yahoo 最后一根是盘中快照,写进来会缓存 6 小时
+  const closed = lastClosedTradingDate();
+  const cd =
+    shillerFresh && spxCap?.length
+      ? capeDaily(
+          shillerFresh,
+          bars(spxCap).filter((p) => p.date <= closed),
+        )
+      : [];
+  put('capeDaily', cd.length ? cd : undefined);
+  // 日频 ECY = 100 / 日频 CAPE − 当日 10Y TIPS 实际收益率,同日内连接(TIPS 腿 2018 起)
+  const realAt = new Map((ustReal?.['10Y'] ?? []).map((p) => [p.date, p.value]));
+  put(
+    'ecyDaily',
+    cd.flatMap((p) => {
+      const r = realAt.get(p.date);
+      return r === undefined || p.value <= 0 ? [] : [{ date: p.date, value: 100 / p.value - r }];
+    }),
+  );
+  // ECY = 100/CAPE − 实际 10Y(%):ERP − g 的代理。共同历史受实际利率腿所限,从 2018 起。
+  // 月度 CAPE 三个源都拉不到时用上一份的 CAPE 算:月频,沿用几天影响很小;cape 那格自己仍标「沿用上次」。
+  const ecyPrevCape = !capeSrc?.length;
+  const capeForEcy = ecyPrevCape ? prev?.body.series.cape : capeSrc;
+  const ecy = capeForEcy && ustReal?.['10Y'] ? excessCapeYield(capeForEcy, ustReal['10Y']) : [];
+  put('ecy', ecy.length ? ecy : undefined);
   const ohlc: Record<string, OhlcBar[]> = {};
   // 收盘进 series 的那几条,整根日 K 同键进 ohlc(前端画蜡烛用)。表的键 = REGIME_OHLC_KEYS,漏一条编译报错
   const ohlcBars: Record<RegimeOhlcKey, typeof usdBars> = { usd: usdBars, mufg: mufgBars };
@@ -851,6 +908,14 @@ async function fetchFresh(prev: RegimeCached | undefined): Promise<{ value: Regi
   );
   // 对外统一十亿美元:百万美元的七位数在价格轴上读不出来,且与逆回购同单位才能直接比。
   put('reserves', raw.reserves && scale(raw.reserves, 0.001));
+  // 申领失业金:人 → 千人;周截止日周六改标周五(同 MOF 周度流,标周六会在工作日时间轴上多出周六格)
+  const satToFri = (rows: Point[]) =>
+    rows.map((p) => ({ ...p, date: new Date(Date.parse(p.date) - 86_400_000).toISOString().slice(0, 10) }));
+  put('initialClaims', raw.icsa && satToFri(scale(raw.icsa, 0.001)));
+  put('continuingClaims', raw.ccsa && satToFri(scale(raw.ccsa, 0.001)));
+  // 核心资本品:百万美元 → 十亿美元
+  put('coreCapexOrders', raw.coreCapexOrders && scale(raw.coreCapexOrders, 0.001));
+  put('coreCapexShipments', raw.coreCapexShipments && scale(raw.coreCapexShipments, 0.001));
   // 交集相减,锚在 SOFR 的营业日:IORB 是 FRED「Daily, 7-Day」—— 连周末都有,还会提前挂出未来几天
   // (2026-10-24 已挂到 10-26)。并集前向填充会造出约 550 个周末点 + 未来日期点(都用旧 SOFR),
   // 塞进时间轴还把周五的值在分位里算三遍。IORB 天天有值,交集即 SOFR 的日期,不丢真实观测。
@@ -996,7 +1061,9 @@ async function fetchFresh(prev: RegimeCached | undefined): Promise<{ value: Regi
   const filled = complete ? fresh : fillFromPrev(fresh, prev?.body);
   // 加息次数是库读派生量、不经 fillFromPrev,但基准沿用了上一份 SOFR → 同样标「沿用上次」。
   // JGB VIX 单源降级时历史沿用了上一份,同样标「沿用上次」
-  const extraFallback = [...sofrFallback, ...(jgb.usedPrev ? ['jgbVix'] : []), ...liveStale];
+  // ECY 用了上一份 CAPE 时同理(见上方 capeForEcy)
+  const ecyFallback = ecyPrevCape && fresh.series.ecy?.length ? ['ecy'] : [];
+  const extraFallback = [...sofrFallback, ...(jgb.usedPrev ? ['jgbVix'] : []), ...liveStale, ...ecyFallback];
   const body = extraFallback.length ? { ...filled, fallback: [...(filled.fallback ?? []), ...extraFallback] } : filled;
 
   // 全部源都打(按耗时降序),一行:定位慢源要看到每一个,不只最慢几个。

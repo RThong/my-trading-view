@@ -7,6 +7,11 @@ import {
   ACTIVE_TICKERS,
   SEC_BUYER_FCF_KEY,
   SEC_BUYER_FCFQ_KEY,
+  SEC_BUYER_CAPEX_OCF_KEY,
+  SEC_BUYER_CAPEX_OCFQ_KEY,
+  SEC_BUYER_SHR_RET_KEY,
+  SEC_BUYER_DEBT_FIN_KEY,
+  SEC_BUYER_SBC_KEY,
   currencyOf,
   fundKey,
   kindsOf,
@@ -449,6 +454,11 @@ const FUNDAMENTALS: SeriesDef[] = [
   ),
   fundDef(SEC_BUYER_FCF_KEY, '买方合计 TTM 自由现金流', '季', '百万美元', 'buyer'),
   fundDef(SEC_BUYER_FCFQ_KEY, '买方合计单季自由现金流', '季', '百万美元', 'buyer'),
+  fundDef(SEC_BUYER_CAPEX_OCF_KEY, '买方合计 TTM capex ÷ 经营现金流', '季', '%', 'buyer'),
+  fundDef(SEC_BUYER_CAPEX_OCFQ_KEY, '买方合计单季 capex ÷ 经营现金流', '季', '%', 'buyer'),
+  fundDef(SEC_BUYER_SHR_RET_KEY, '买方合计 TTM 净股东回报(回购 + 股息 − 发股)', '季', '百万美元', 'buyer'),
+  fundDef(SEC_BUYER_DEBT_FIN_KEY, '买方合计 TTM 净债务及其他融资', '季', '百万美元', 'buyer'),
+  fundDef(SEC_BUYER_SBC_KEY, '买方合计 TTM 股权激励费用 SBC', '季', '百万美元', 'buyer'),
 ];
 
 // ── /api/regime 的枚举序列(SERIES_META 生成)。手写的优先:同名的 regime 序列(如 dgs10)不再生成

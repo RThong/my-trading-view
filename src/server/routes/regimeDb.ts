@@ -8,6 +8,11 @@ import { cdsPriceToSpreadBp } from '../analytics/rateCurves';
 import {
   BUYER_FCF_SERIES,
   BUYER_FCFQ_SERIES,
+  BUYER_CAPEX_OCF_SERIES,
+  BUYER_CAPEX_OCFQ_SERIES,
+  BUYER_SHR_RET_SERIES,
+  BUYER_DEBT_FIN_SERIES,
+  BUYER_SBC_SERIES,
   seriesId as secSeriesId,
   trailingContiguous,
 } from '../analytics/secFundamentals';
@@ -16,6 +21,11 @@ import {
   ACTIVE_TICKERS,
   SEC_BUYER_FCF_KEY,
   SEC_BUYER_FCFQ_KEY,
+  SEC_BUYER_CAPEX_OCF_KEY,
+  SEC_BUYER_CAPEX_OCFQ_KEY,
+  SEC_BUYER_SHR_RET_KEY,
+  SEC_BUYER_DEBT_FIN_KEY,
+  SEC_BUYER_SBC_KEY,
   fundKey,
   kindsOf,
   trimsGaps,
@@ -177,6 +187,13 @@ export function readSecSeries(db: Database): {
     { out: SEC_BUYER_FCF_KEY, id: BUYER_FCF_SERIES, trim: trimsGaps('fcf') },
     // 单季合计是柱状 → 不裁。裁了会在真缺一季时把缺口之前的历史柱全砍掉。
     { out: SEC_BUYER_FCFQ_KEY, id: BUYER_FCFQ_SERIES, trim: trimsGaps('fcfq') },
+    // 两条都是连续比率、画折线 → 裁断档(同 capexCloud)
+    { out: SEC_BUYER_CAPEX_OCF_KEY, id: BUYER_CAPEX_OCF_SERIES, trim: trimsGaps('capexCloud') },
+    { out: SEC_BUYER_CAPEX_OCFQ_KEY, id: BUYER_CAPEX_OCFQ_SERIES, trim: trimsGaps('capexCloud') },
+    // 融资三条是 TTM 折线 → 裁断档(同 FCF TTM)
+    { out: SEC_BUYER_SHR_RET_KEY, id: BUYER_SHR_RET_SERIES, trim: trimsGaps('fcf') },
+    { out: SEC_BUYER_DEBT_FIN_KEY, id: BUYER_DEBT_FIN_SERIES, trim: trimsGaps('fcf') },
+    { out: SEC_BUYER_SBC_KEY, id: BUYER_SBC_SERIES, trim: trimsGaps('fcf') },
   ];
 
   const read = defs.map(({ out, id, trim }) => {

@@ -8,7 +8,7 @@
  *
  * 取数方式:
  *  1. newsroom 列表页(按发布时间倒序)里按 slug 认出月报 URL;
- *  2. 单篇里取 **「AT A GLANCE」那张表**,按行首标签取头条与 Prices 两行 —— 不按行号,
+ *  2. 单篇里取 **「AT A GLANCE」那张表**,按行首标签取头条、Prices、新订单、就业、库存五行 —— 不按行号,
  *     分项顺序历年有调整;不从正文句子里抠数,正文措辞每月都在变。
  *
  * ⚠️ 2020 年前服务业叫 Non-Manufacturing(NMI®),slug 是 `nmi-at-…`、头条行标签是 `NMI® /PMI®`;
@@ -20,15 +20,32 @@ import { fetchWithTimeout } from './http';
 
 export type IsmSector = 'mfg' | 'svc';
 
-/** 一篇月报解析出的东西:当月与上月各一对(头条 PMI, Prices)。 */
+/** 取的五行:头条、Prices,以及新订单 / 就业 / 库存三个分项(两个扇区的行名相同)。 */
+export type IsmField = 'pmi' | 'prices' | 'newOrders' | 'employment' | 'inventories';
+
+/** 一篇月报解析出的东西:每一行当月与上月各一个值。 */
 export type IsmRelease = {
   sector: IsmSector;
   /** 报告月,`YYYY-MM-01`(与 FRED 月频序列同一个日期约定) */
   month: string;
   prevMonth: string;
-  pmi: { cur: number; prev: number };
-  prices: { cur: number; prev: number };
+  values: Record<IsmField, { cur: number; prev: number }>;
 };
+
+/**
+ * 行首标签 → 字段。按标签取、不按行号(分项顺序历年有调整)。
+ * 头条两代写法:新版 `Manufacturing PMI®` / `Services PMI®`,旧版 `PMI®` / `NMI® /PMI®`。
+ * 分项行名实测两个扇区一致(2026-10 两篇核过);服务业的 Inventories 是服务企业自己的库存变动,
+ * 不是制造业那种原材料库存,同名不同义,别跨扇区比水平。
+ */
+const ROW_LABELS: Record<IsmField, (label: string) => boolean> = {
+  pmi: (l) => /^(?:Manufacturing |Services )?(?:PMI|NMI)\b/.test(l),
+  prices: (l) => l === 'Prices',
+  newOrders: (l) => l === 'New Orders',
+  employment: (l) => l === 'Employment',
+  inventories: (l) => l === 'Inventories',
+};
+const FIELDS = Object.keys(ROW_LABELS) as IsmField[];
 
 const NEWSROOM = 'https://www.prnewswire.com/news/institute-for-supply-management/';
 const BASE = 'https://www.prnewswire.com';
@@ -160,19 +177,18 @@ export function parseIsmRelease(html: string): IsmRelease | null {
   if (!sector) return null;
   const month = `${when[2]}-${String(MONTHS.indexOf(when[1].toLowerCase()) + 1).padStart(2, '0')}-01`;
 
-  const headline = table.find((r) => /^(?:Manufacturing |Services )?(?:PMI|NMI)\b/.test(r[0] ?? ''));
-  const prices = table.find((r) => r[0] === 'Prices');
   const pair = (r: string[] | undefined) => {
     const cur = num(r?.[1]);
     const prev = num(r?.[2]);
     return cur !== null && prev !== null ? { cur, prev } : null;
   };
 
-  const pmiPair = pair(headline);
-  const pricesPair = pair(prices);
-  if (!pmiPair || !pricesPair) return null;
+  // 五行缺任一行 → null(当源结构变了报出来),不出半篇
+  const pairs = FIELDS.map((f) => [f, pair(table.find((r) => ROW_LABELS[f](r[0] ?? '')))] as const);
+  if (pairs.some(([, v]) => !v)) return null;
+  const values = Object.fromEntries(pairs) as IsmRelease['values'];
 
-  return { sector, month, prevMonth: shiftMonth(month, -1), pmi: pmiPair, prices: pricesPair };
+  return { sector, month, prevMonth: shiftMonth(month, -1), values };
 }
 
 export function createIsmFetcher() {

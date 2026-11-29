@@ -16,12 +16,18 @@ export const JOB_WRITTEN_SERIES = [
   ['gpuH200', 'CGI_H200'],
   ['gpuB200', 'CGI_B200'],
   ['gpuB300', 'CGI_B300'],
-  // ISM 四条(月频,daily 的 ism 分组写库)。**不进 gpu 那种「缺着也缓存」的豁免**:
+  // ISM 十条(月频,daily 的 ism 分组写库)。**不进 gpu 那种「缺着也缓存」的豁免**:
   // 回填过就恒有,缺了说明库没回填或 job 坏了 —— 那种状态不该被缓存 6 小时。
   ['ismMfg', 'ISM_MFG_PMI'],
   ['ismSvc', 'ISM_SVC_PMI'],
   ['ismMfgPrices', 'ISM_MFG_PRICES'],
   ['ismSvcPrices', 'ISM_SVC_PRICES'],
+  ['ismMfgNewOrders', 'ISM_MFG_NEW_ORDERS'],
+  ['ismMfgEmployment', 'ISM_MFG_EMPLOYMENT'],
+  ['ismMfgInventories', 'ISM_MFG_INVENTORIES'],
+  ['ismSvcNewOrders', 'ISM_SVC_NEW_ORDERS'],
+  ['ismSvcEmployment', 'ISM_SVC_EMPLOYMENT'],
+  ['ismSvcInventories', 'ISM_SVC_INVENTORIES'],
   // Cboe 认沽认购比(日频,daily 的 put_call 分组写库)。同 ISM,不进「缺着也缓存」的豁免
   ['pcEquity', 'CBOE_PC_EQUITY'],
   ['pcIndex', 'CBOE_PC_INDEX'],

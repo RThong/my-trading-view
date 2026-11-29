@@ -1,11 +1,11 @@
 import type { Database } from 'bun:sqlite';
 import { openDb, migrate } from '../storage/db';
 import { insertMarketSeries, getMarketSeries } from '../storage/repository';
-import { createIsmFetcher, type IsmRelease, type IsmSector } from '../fetchers/ismPrn';
+import { createIsmFetcher, type IsmField, type IsmRelease, type IsmSector } from '../fetchers/ismPrn';
 import { HISTORY_START_DATE } from '../config';
 
 /**
- * ISM 制造业 / 服务业 PMI + 各自 Prices 分项 → market_series 四条(月频,`YYYY-MM-01`)。
+ * ISM 制造业 / 服务业 PMI + 各自 Prices / 新订单 / 就业 / 库存分项 → market_series 十条(月频,`YYYY-MM-01`)。
  *
  * 为什么落库而不是像 EIA 那样现拉:PRN 一篇只带当月 + 上月两个点,拼一条历史要拉上百篇,
  * 不可能每次请求重来。所以回填一次(`--backfill`),之后 daily 增量。
@@ -19,9 +19,21 @@ import { HISTORY_START_DATE } from '../config';
  * 读水平与方向够用,精确回测不够。
  */
 
-export const ISM_SERIES: Record<IsmSector, { pmi: string; prices: string }> = {
-  mfg: { pmi: 'ISM_MFG_PMI', prices: 'ISM_MFG_PRICES' },
-  svc: { pmi: 'ISM_SVC_PMI', prices: 'ISM_SVC_PRICES' },
+export const ISM_SERIES: Record<IsmSector, Record<IsmField, string>> = {
+  mfg: {
+    pmi: 'ISM_MFG_PMI',
+    prices: 'ISM_MFG_PRICES',
+    newOrders: 'ISM_MFG_NEW_ORDERS',
+    employment: 'ISM_MFG_EMPLOYMENT',
+    inventories: 'ISM_MFG_INVENTORIES',
+  },
+  svc: {
+    pmi: 'ISM_SVC_PMI',
+    prices: 'ISM_SVC_PRICES',
+    newOrders: 'ISM_SVC_NEW_ORDERS',
+    employment: 'ISM_SVC_EMPLOYMENT',
+    inventories: 'ISM_SVC_INVENTORIES',
+  },
 };
 
 /** `failed` = 这一轮的抓取 / 解析失败;`stale` = 库里某扇区停更。分开是因为严重度不同(见 daily 的 ism 分组)。 */
@@ -62,16 +74,25 @@ function sleep(ms: number) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-/** 发布件 → 四行(上月在前、当月在后;调用方已按报告月升序排好)。 */
+/** 发布件 → 每个字段两行(上月在前、当月在后;调用方已按报告月升序排好)。 */
 function rowsOf(r: IsmRelease) {
+  const ids = ISM_SERIES[r.sector];
+  const fields = Object.entries(r.values) as [IsmField, { cur: number; prev: number }][];
+
   return [
-    { month: r.prevMonth, v: r.pmi.prev, id: ISM_SERIES[r.sector].pmi },
-    { month: r.prevMonth, v: r.prices.prev, id: ISM_SERIES[r.sector].prices },
-    { month: r.month, v: r.pmi.cur, id: ISM_SERIES[r.sector].pmi },
-    { month: r.month, v: r.prices.cur, id: ISM_SERIES[r.sector].prices },
+    ...fields.map(([f, v]) => ({ month: r.prevMonth, v: v.prev, id: ids[f] })),
+    ...fields.map(([f, v]) => ({ month: r.month, v: v.cur, id: ids[f] })),
   ]
     .filter((x) => x.month >= HISTORY_START_DATE)
     .map((x) => ({ seriesId: x.id, obsDate: x.month, value: x.v }));
+}
+
+/** 某扇区「五条都有」的报告月。按交集判跳过:新加分项那天,只看 PMI 会以为全都有、永远补不进来。 */
+function completeMonths(db: Database, sector: IsmSector): Set<string> {
+  const [first, ...rest] = Object.values(ISM_SERIES[sector]).map(
+    (id) => new Set(getMarketSeries(db, id).map((p) => p.date)),
+  );
+  return rest.reduce((acc, s) => acc.intersection(s), first!);
 }
 
 export async function updateIsm(
@@ -83,10 +104,7 @@ export async function updateIsm(
   const politeMs = opts.politeMs ?? (opts.backfill ? 300 : 0);
   const pageSize = opts.backfill ? 100 : 25;
 
-  const have: Record<IsmSector, Set<string>> = {
-    mfg: new Set(getMarketSeries(db, ISM_SERIES.mfg.pmi).map((p) => p.date)),
-    svc: new Set(getMarketSeries(db, ISM_SERIES.svc.pmi).map((p) => p.date)),
-  };
+  const have: Record<IsmSector, Set<string>> = { mfg: completeMonths(db, 'mfg'), svc: completeMonths(db, 'svc') };
 
   const releases: IsmRelease[] = [];
   const fetched: string[] = [];

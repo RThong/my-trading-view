@@ -4,6 +4,11 @@ import {
   KIND_RENDER,
   SEC_BUYER_FCF_KEY,
   SEC_BUYER_FCFQ_KEY,
+  SEC_BUYER_CAPEX_OCF_KEY,
+  SEC_BUYER_CAPEX_OCFQ_KEY,
+  SEC_BUYER_SHR_RET_KEY,
+  SEC_BUYER_DEBT_FIN_KEY,
+  SEC_BUYER_SBC_KEY,
   chainTickers,
   knownGap,
   segmentFactsOf,
@@ -568,6 +573,77 @@ const buyerAggregatePane: Pane = {
   ].join('\n'),
 };
 
+const buyerCapexOcfPane: Pane = {
+  id: '',
+  stretch: 1,
+  scales: [{ id: 'right', side: 'right' }],
+  layers: [
+    {
+      id: '',
+      series: SEC_BUYER_CAPEX_OCF_KEY,
+      scale: 'right',
+      color: '#f97316',
+      title: 'AI 链买方合计 TTM capex ÷ 经营现金流(%)',
+      render: { kind: 'line', baseline: 100 },
+    },
+    {
+      id: '',
+      series: SEC_BUYER_CAPEX_OCFQ_KEY,
+      scale: 'right',
+      color: NEUTRAL,
+      title: '单季',
+    },
+  ],
+  desc: [
+    '定义:买方各家 capex 之和 ÷ 经营现金流(OCF)之和 × 100,**先求和再相除**(不是各家比值的平均),' +
+      '按日历季度对齐。橙线 TTM、灰线单季。' +
+      SEC_CAVEAT,
+    '',
+    '读法:= 100 − FCF / OCF。100% 那条线就是上一格 FCF 的零轴 —— 越过 100% = 经营现金流已不够付 capex,' +
+      '要靠存量现金、举债或少回购补。比 FCF 绝对值多一层:它扣掉了 OCF 本身的增长,看的是「再投资率」。',
+    '',
+    '⚠️ 口径先读这条:' + SEC_ROSTER_CAVEAT,
+    '',
+    SEC_LEASE_CAVEAT,
+    '',
+    SEC_TRIM_NOTE,
+  ].join('\n'),
+};
+
+const buyerFinancingPane: Pane = {
+  id: '',
+  stretch: 1,
+  scales: [{ id: 'right', side: 'right' }],
+  layers: [
+    {
+      id: '',
+      series: SEC_BUYER_SHR_RET_KEY,
+      scale: 'right',
+      color: '#22c55e',
+      title: 'AI 链买方合计 TTM 净股东回报(百万美元)',
+      render: { kind: 'line', baseline: 0 },
+    },
+    { id: '', series: SEC_BUYER_DEBT_FIN_KEY, scale: 'right', color: '#ef4444', title: '净债务及其他融资' },
+    { id: '', series: SEC_BUYER_SBC_KEY, scale: 'right', color: NEUTRAL, title: 'SBC' },
+  ],
+  desc: [
+    '定义:买方各家 TTM 之和,按日历季度对齐(缺一家不出点)。' + SEC_CAVEAT,
+    '  · 绿 净股东回报 = 回购 + 股息 − 发普通股 − 发优先股。正 = 净回馈股东,负 = 净向股东要钱。',
+    '  · 红 净债务及其他融资 = 筹资活动现金流 + 净股东回报。正 = 净借入。',
+    '  · 灰 SBC(股权激励费用):回购里有多少只是在抵 SBC 的稀释,对着它读。',
+    '',
+    '读法:估值框架里的 G(治理 / 资本回报)项。绿线往下、红线往上 = 资本开支在挤占股东回报、改靠举债和发股,',
+    '和上一格 capex ÷ OCF 越过 100% 是同一件事的融资面。',
+    '',
+    '⚠️ 红线不是纯债务:按恒等式减出来,含融资租赁本金(负)、少数股东出资、其他筹资。五家发债 tag 各不相同,没逐笔拆。',
+    '⚠️ 发普通股含员工持股计划行权款(MSFT 每季约 5 亿美元),不全是增发。',
+    '⚠️ 某家某季没列某一行时按 0 处理,但只在它上一次报的值就是 0 时这样做;上次非 0 却没了会报警、那一季不出点。',
+    '⚠️ 只存了最新重述后的值;每个申报版本的原始数另存在库表 sec_facts_raw(还没接到图上)。',
+    '',
+    SEC_TRIM_NOTE,
+  ].join('\n'),
+};
+
 /**
  * source → 那家有哪几格。查表而非分支:加源时漏加一档是编译错误(Record 要求键齐),
  * 不是静默给它套上 SEC 那四格(那会画出四条永远空的线)。与 shared/aiChain 的 SOURCE_KINDS 配对。
@@ -589,7 +665,8 @@ function numbered(panes: Pane[]): ChartDoc {
     panes: panes.map((p, i) => ({
       ...p,
       id: `p${i + 1}`,
-      layers: p.layers.map((l) => ({ ...l, id: `l${i + 1}` })),
+      // 一格多层时第二层起加后缀(买方 capex ÷ OCF 那格 TTM + 单季两条)
+      layers: p.layers.map((l, j) => ({ ...l, id: j ? `l${i + 1}_${j}` : `l${i + 1}` })),
     })),
   };
 }
@@ -600,7 +677,7 @@ function numbered(panes: Pane[]): ChartDoc {
  * 顺序拼起来。同一条序列只留一次:sec 与 sec6k 共用 companyPanes,同时声明两者时会重。
  */
 export function fundDoc(who: string): ChartDoc {
-  if (who === 'buyer') return numbered([buyerAggregatePane, buyerQuarterlyPane]);
+  if (who === 'buyer') return numbered([buyerAggregatePane, buyerQuarterlyPane, buyerCapexOcfPane, buyerFinancingPane]);
 
   const seen = new Set<string>();
   return numbered(

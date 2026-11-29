@@ -318,19 +318,62 @@ export function getMarketSeriesByPrefix(db: Database, prefix: string): MarketSer
 }
 
 /** 本地已知的最新申报日;与 SEC submissions 比对,决定要不要拉几 MB 的 companyfacts。 */
-export function getLatestSecFiled(db: Database, ticker: string): string | null {
-  const row = db.query(`SELECT MAX(filed) AS d FROM sec_fundamentals WHERE ticker = $t`).get({ $t: ticker }) as {
-    d: string | null;
-  };
+/** exclude 同 getLatestSecPeriodEnd:融资行也带着申报的 filed,不排除会让「这份申报处理过没有」的指纹被它带偏。 */
+export function getLatestSecFiled(db: Database, ticker: string, exclude: readonly string[] = []): string | null {
+  const row = db
+    .query(
+      `SELECT MAX(filed) AS d FROM sec_fundamentals WHERE ticker = ? AND concept NOT IN (${exclude.map(() => '?').join(',')})`,
+    )
+    .get(ticker, ...exclude) as { d: string | null };
   return row?.d ?? null;
 }
 
-/** 库里最新的期末。判「这一轮有没有吃进**新一期**」用它:新一季的期末必然严格大于原有的。 */
-export function getLatestSecPeriodEnd(db: Database, ticker: string): string | null {
-  const row = db.query(`SELECT MAX(period_end) AS d FROM sec_fundamentals WHERE ticker = $t`).get({ $t: ticker }) as {
-    d: string | null;
-  };
+/**
+ * 库里最新的期末。判「这一轮有没有吃进**新一期**」用它:新一季的期末必然严格大于原有的。
+ * exclude:不算哪些科目 —— 融资科目要排除,否则新一期合并科目全没解析出来、只有融资行进库时也会被当成「前进了」。
+ */
+export function getLatestSecPeriodEnd(db: Database, ticker: string, exclude: readonly string[] = []): string | null {
+  const row = db
+    .query(
+      `SELECT MAX(period_end) AS d FROM sec_fundamentals WHERE ticker = ? AND concept NOT IN (${exclude.map(() => '?').join(',')})`,
+    )
+    .get(ticker, ...exclude) as { d: string | null };
   return row?.d ?? null;
+}
+
+export type SecFactRaw = {
+  ticker: string;
+  tag: string;
+  start: string;
+  end: string;
+  val: number;
+  form: string;
+  accn: string;
+  filed: string;
+};
+
+/** 原始事实只增不改:同一份申报对同一期间的同一 tag 只有一个数,冲突即重复行,忽略。 */
+export function insertSecFactsRaw(db: Database, rows: SecFactRaw[]): void {
+  bulkUpsert(
+    db,
+    `
+    INSERT OR IGNORE INTO sec_facts_raw
+      (ticker, tag, period_start, period_end, value, form, accn, filed, fetched_at)
+    VALUES ($t, $tag, $s, $e, $v, $form, $accn, $filed, $f)
+  `,
+    rows,
+    (r, f) => ({
+      $t: r.ticker,
+      $tag: r.tag,
+      $s: r.start,
+      $e: r.end,
+      $v: r.val,
+      $form: r.form,
+      $accn: r.accn,
+      $filed: r.filed,
+      $f: f,
+    }),
+  );
 }
 
 export function putSecWatermark(db: Database, ticker: string, remoteFiled: string): void {

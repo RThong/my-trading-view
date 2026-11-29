@@ -40,6 +40,12 @@ export const REGIME_SERIES = [
   'wages',
   // 就业(「宏观 · 就业」):官方失业率 UNRATE(FRED)+ 芝加哥联储 CFLMI 三条(月频 %,日期 = 当月 1 日)
   'unrate',
+  // 首次 / 持续申领失业金(FRED ICSA / CCSA,周频,千人,季调;日期 = 周截止日周六的前一天周五)
+  'initialClaims',
+  'continuingClaims',
+  // 核心资本品(非国防剔飞机)新订单 / 出货(FRED NEWORDER / ANXAVS,月频,十亿美元,季调;日期 = 当月 1 日)
+  'coreCapexOrders',
+  'coreCapexShipments',
   // 美国实际 GDP 环比年化(季频 %,FRED A191RL1Q225SBEA,落季末;「宏观 · GDP」)
   'gdpReal',
   'lmiFlowUnemp',
@@ -63,6 +69,13 @@ export const REGIME_SERIES = [
   'ismSvc',
   'ismMfgPrices',
   'ismSvcPrices',
+  // 新订单 / 就业 / 库存分项(同一篇月报「AT A GLANCE」表,扩散指数,50 = 持平)
+  'ismMfgNewOrders',
+  'ismMfgEmployment',
+  'ismMfgInventories',
+  'ismSvcNewOrders',
+  'ismSvcEmployment',
+  'ismSvcInventories',
   // Cboe 认沽认购比(认沽量 ÷ 认购量,Cboe 自家交易所口径):个股看散户 / 投机侧,指数看机构对冲侧,两条劈叉本身是信号。
   // 日频,daily 的 put_call 分组写库。见 fetchers/cboePutCall 与 jobs/putCallSnapshot
   'pcEquity',
@@ -219,6 +232,11 @@ export const REGIME_SERIES = [
   // 三菱 UFJ(东证 8306,Yahoo 8306.T)蜡烛,「银行」那格的现货参照。
   'mufg',
   'cape',
+  // 超额 CAPE 收益率 = 100/CAPE − 实际 10Y(TIPS,财政部),%,月频(日期同 CAPE)。ERP − g 的代理,2018 起
+  'ecy',
+  // 日频 CAPE(^GSPC 日收 × Shiller 当月 CAPE ÷ 当月均价,即当日实际价格 ÷ E10;2006-12 起)与日频 ECY(2018 起)
+  'capeDaily',
+  'ecyDaily',
   // 标普 500 ÷ 标普 500 等权(^GSPC / ^SPXEW,Yahoo 现拉):已实现的市值集中度,「特色指标 · 集中度」。
   'spxEqw',
   // VIXEQ / VIX(两腿都是 CBOE 现拉,同源同历):期权隐含的集中度 / 离散度,与 spxEqw 并排在「集中度」。

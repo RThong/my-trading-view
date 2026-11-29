@@ -16,7 +16,7 @@
  * 3. **同一期间会被后续财报重报**(多个 accn)。按 (start,end) 去重取 filed 最大 = 取重述后的值。
  */
 
-import type { SecFundamentalRow } from '../storage/repository';
+import type { SecFactRaw, SecFundamentalRow } from '../storage/repository';
 import type { SegmentFact } from '../../shared/aiChain';
 import type { Point } from './regime';
 import { latestIso } from '../../shared/calc/isoDate';
@@ -626,6 +626,142 @@ export function extractFundamentals(ticker: string, facts: CompanyFacts): SecFun
   );
 }
 
+// ── 融资科目(G 项:股东回报 / 净融资)─────────────────────────────────────────
+
+/**
+ * 现金流量表筹资活动的几项。**单独一张链表,不进 TAG_CHAINS / CONCEPTS**:那边驱动完整性守卫、
+ * 实例解析和回填,融资科目缺了不该把 job 变黄,也不该被 dropSuspectZero 当假 0 丢掉。
+ *
+ * 2026-11 实测五家买方 companyfacts 定的链:
+ *  · dividends 三档:MSFT / ORCL 用 `…CommonStock`;GOOGL 2025 年起换 `PaymentsOfOrdinaryDividends`;
+ *    META 两档并存且每季差 $1~7M(总额含少量非普通股),链序取普通股那档。
+ *  · equityCommon 含员工持股计划行权款(MSFT 每季约 $0.5B 就是这个),也含真增发(GOOGL 2026 9M $42.9B、ORCL 2026Q3 $19.9B)。
+ *  · equityPref 只有 GOOGL(2026-06 $19.1B 可转换优先股)和 ORCL 报过,其余永远走补 0。
+ *  · **发债 / 偿债不走 tag**:五家各用一套(MSFT ProceedsFromDebtMaturingInMoreThanThreeMonths、GOOGL
+ *    ProceedsFromDebtNetOfIssuanceCosts、AMZN / META ProceedsFromIssuanceOfLongTermDebt、ORCL …SeniorLongTermDebt
+ *    且同期旧 tag 报 0 —— 按链序会取成 0)。改用 finCf(筹资活动现金流总额,五家同一个标准 tag)减出
+ *    「净债务及其他融资」,见 deriveFinancing。
+ */
+export type FinConcept = 'buyback' | 'dividends' | 'equityCommon' | 'equityPref' | 'sbc' | 'finCf';
+export const FIN_CHAINS: Record<FinConcept, string[]> = {
+  buyback: ['PaymentsForRepurchaseOfCommonStock'],
+  dividends: ['PaymentsOfDividendsCommonStock', 'PaymentsOfDividends', 'PaymentsOfOrdinaryDividends'],
+  equityCommon: ['ProceedsFromIssuanceOfCommonStock'],
+  equityPref: ['ProceedsFromIssuanceOfConvertiblePreferredStock'],
+  sbc: ['ShareBasedCompensation'],
+  finCf: ['NetCashProvidedByUsedInFinancingActivities'],
+};
+export const FIN_CONCEPTS = Object.keys(FIN_CHAINS) as FinConcept[];
+const FIN_CONCEPT_SET: ReadonlySet<string> = new Set(FIN_CONCEPTS);
+
+/**
+ * 缺了可以补 0 的科目。公司不做某件事时常**整行不报**:AMZN 2024 年后不再列回购、GOOGL 2026Q2 才开始列发股
+ * (Q1 那份 10-Q 没这一行,H1 累计就差分不出 Q2)。不补的话合计线要求每家每季都有点,会整条断在那里。
+ */
+export const ZERO_FILLABLE: readonly FinConcept[] = ['buyback', 'dividends', 'equityCommon', 'equityPref'];
+/** 补出来的 0 行的 tag_used,落库后可溯源。 */
+export const ZERO_FILL_TAG = '(zero-fill)';
+
+function periodKey(p: { start: string; end: string }) {
+  return `${p.start}~${p.end}`;
+}
+
+/**
+ * 首报之前那段一律补 0 的豁免:人工核过「那几年确实是 0」、但首报值非 0 的(公司开始做这件事的那一季才开始列这一行)。
+ * 值 = 这个日期之前缺的期间按 0 补。GOOGL 2024-06 起派息、META 2024-03 起派息,之前没有股息。
+ */
+const FIN_ZERO_BEFORE: Record<string, Partial<Record<FinConcept, string>>> = {
+  GOOGL: { dividends: '2024-01-01' },
+  META: { dividends: '2024-01-01' },
+};
+
+/**
+ * 以 finCf 的期间为模板补 0:某期 finCf 有、该科目没有 → 只在这几种情况补 0:
+ *  · 缺口之后:**上一次报的值就是 0**;
+ *  · 首报之前:**首报值就是 0**,或这个科目全历史都没报过;
+ *  · FIN_ZERO_BEFORE 登记过的豁免段。
+ * 上次 / 首报非 0 却没有值,更可能是那段用的是链外 tag(ORCL 2008~2013 有十几亿的期权行权款,
+ * 链内 tag 2015 年才开始报),补 0 就是静默造假 —— 留缺口,缺口落在最近几季时由 job 报警(见 financingGaps)。
+ * 补在期间(含累计期)层面而不是单季层面:这样 H1 累计 − 补出的 Q1 0 才能差分出 Q2。
+ */
+export function zeroFill(periods: Period[], anchor: Period[], zeroBefore = ''): Period[] {
+  const have = new Set(periods.map(periodKey));
+  const reported = toQuarters(periods);
+  const ends = [...new Set([...periods.map((p) => p.end), ...reported.map((q) => q.periodEnd)])].sort();
+
+  // 某个期末上报的数是不是 0:有差分出的单季就用单季,否则用该期末的原始期间
+  // (META 2014~2015 只在 10-K 里报全年 0、没有单季行,只看单季会回溯到 2013 的非 0 值而拒绝补)。
+  const zeroAt = (end: string) => {
+    const q = reported.find((x) => x.periodEnd === end);
+    return q ? q.value === 0 : periods.filter((p) => p.end === end).every((p) => p.val === 0);
+  };
+  const eligible = (before: string) => {
+    if (before < zeroBefore) return true;
+    const last = ends.filter((e) => e < before).at(-1);
+    if (last) return zeroAt(last);
+    return !ends.length || zeroAt(ends[0]!); // 首报之前:全历史没报过,或首报值为 0
+  };
+
+  const fills = anchor
+    .filter((a) => !have.has(periodKey(a)) && eligible(a.end))
+    .map((a) => ({ ...a, val: 0, tag: ZERO_FILL_TAG }));
+
+  return [...periods, ...fills].sort((a, b) => a.end.localeCompare(b.end));
+}
+
+/** facts → 融资科目的原始事实(每个申报版本一行,不去重、不差分),落 sec_facts_raw。 */
+export function financingFactsRaw(ticker: string, facts: CompanyFacts): SecFactRaw[] {
+  return [...new Set(Object.values(FIN_CHAINS).flat())].flatMap((tag) =>
+    (facts.facts?.['us-gaap']?.[tag]?.units?.USD ?? [])
+      .filter((r) => r.start && isPeriodicForm(r.form))
+      .map((r) => ({
+        ticker,
+        tag,
+        start: r.start!,
+        end: r.end,
+        val: r.val,
+        form: r.form,
+        accn: r.accn,
+        filed: r.filed,
+      })),
+  );
+}
+
+/** facts → 融资科目单季行(可补 0 的那几项已补)。只在 companyfacts 路径调用。 */
+export function extractFinancing(ticker: string, facts: CompanyFacts): SecFundamentalRow[] {
+  const anchor = collectPeriods(facts, FIN_CHAINS.finCf);
+
+  return FIN_CONCEPTS.flatMap((concept) => {
+    const periods = collectPeriods(facts, FIN_CHAINS[concept]);
+    const filled = ZERO_FILLABLE.includes(concept)
+      ? zeroFill(periods, anchor, FIN_ZERO_BEFORE[ticker]?.[concept])
+      : periods;
+    return toQuarters(filled).map((q) => ({ ticker, concept, ...q }));
+  });
+}
+
+/**
+ * 最近 n 个**经营现金流(ocf)季度**里,融资科目还缺着的(可补 0 的那几项 = 上次报值非 0、没敢补;finCf / sbc 缺 = 多半换了 tag)。
+ * job 拿去报警。锚用 ocf 而不是 finCf:finCf 自己换了链外 tag 时,以它为锚就什么都查不出来。
+ * 只看最近几季:更早的缺口修不了,报了是永久黄灯。
+ */
+export function financingGaps(rows: SecFundamentalRow[], n = 4): string[] {
+  const anchors = rows
+    .filter((r) => r.concept === 'ocf')
+    .map((r) => r.periodEnd)
+    .sort()
+    .slice(-n);
+  const has = new Set(rows.map((r) => `${r.concept}@${r.periodEnd}`));
+  const checked: FinConcept[] = [...ZERO_FILLABLE, 'finCf', 'sbc'];
+
+  return checked.flatMap((c) => anchors.filter((e) => !has.has(`${c}@${e}`)).map((e) => `${c}@${e}`));
+}
+
+/** 申报实例解析要额外认的融资元素(走 parseXbrlInstance 的 extension 映射,元素名 → 同名 tag)。 */
+export const FIN_INSTANCE_ELEMENTS: ExtensionMap = Object.fromEntries(
+  [...new Set(Object.values(FIN_CHAINS).flat())].map((t) => [`us-gaap:${t}`, t]),
+);
+
 // ── TTM ───────────────────────────────────────────────────────────────────────
 
 /** 四个季度跨度应为 ~270 天(3 个季度间隔);超出说明中间缺季,不出值,避免把 3 季当 4 季。 */
@@ -672,6 +808,10 @@ export type DerivedSeries = {
   revTtm: QuarterPoint[];
   revGrowth: QuarterPoint[];
   capexCloud: QuarterPoint[];
+  // 下面三条不出单家序列(DERIVED_BY_KIND 里没有),只给买方合计的 capex ÷ OCF 用。百万美元。
+  ocfTtm: QuarterPoint[];
+  ocfQ: QuarterPoint[];
+  capexQ: QuarterPoint[];
 };
 
 /**
@@ -709,7 +849,8 @@ function yoyByQuarter(quarters: QuarterPoint[]): QuarterPoint[] {
  * 哪天进了轻资产标的,这里要改成按 concept 区分。
  */
 function dropSuspectZero(rows: SecFundamentalRow[]): SecFundamentalRow[] {
-  return rows.filter((r) => r.value !== 0);
+  // 融资科目的 0 是合法值(没回购 / 没发股),不在此列(见 FIN_CHAINS)
+  return rows.filter((r) => r.value !== 0 || FIN_CONCEPT_SET.has(r.concept));
 }
 
 /** 单季行 → 三条 TTM 派生量。毛利率单位百分点,金额单位百万美元。 */
@@ -740,8 +881,51 @@ export function deriveSeries(rows: SecFundamentalRow[]): DerivedSeries {
     // → combine 直接返回空数组,不会写出一条假线。
     // 分母为 0 不用防:dropSuspectZero 已经把恰好为 0 的单季行当缺数据丢了。
     capexCloud: combine(quarterly('capex'), quarterly('cloudRev'), (c, r) => c / r),
+    ocfTtm: ocf.map((p) => ({ ...p, value: p.value / MILLION })),
+    ocfQ: quarterly('ocf').map((p) => ({ ...p, value: p.value / MILLION })),
+    capexQ: quarterly('capex').map((p) => ({ ...p, value: p.value / MILLION })),
   };
 }
+
+export type FinancingSeries = {
+  shareholderReturnTtm: QuarterPoint[];
+  debtFinancingTtm: QuarterPoint[];
+  sbcTtm: QuarterPoint[];
+};
+
+/**
+ * 融资科目单季行 → 三条 TTM(百万美元):
+ *  · 净股东回报 = 回购 + 股息 − 发普通股 − 发优先股(正 = 净回馈股东)
+ *  · 净债务及其他融资 = 筹资活动现金流 + 净股东回报(正 = 净借入)。恒等式:筹资现金流 = −股东回报 + 净债务 + 其他,
+ *    所以这一项还含融资租赁本金(负)、少数股东出资、其他筹资 —— 不是纯债务。
+ *  · SBC(股权激励费用,现金流量表加回那一行):回购有多少是在抵 SBC 稀释,要对着它读。
+ * 四腿须同一季都在(可补 0 的已补),缺任一腿那一季不出点。
+ */
+export function deriveFinancing(rows: SecFundamentalRow[]): FinancingSeries {
+  const q = (c: FinConcept) => new Map(rows.filter((r) => r.concept === c).map((r) => [r.periodEnd, r]));
+  const [buyback, dividends, eqC, eqP, finCf] = (
+    ['buyback', 'dividends', 'equityCommon', 'equityPref', 'finCf'] as const
+  ).map(q);
+
+  const shr = [...finCf.values()].flatMap((f) => {
+    const legs = [buyback, dividends, eqC, eqP].map((m) => m.get(f.periodEnd)?.value);
+    if (legs.some((v) => v === undefined)) return [];
+    const [b, d, c, p] = legs as number[];
+    return [{ periodEnd: f.periodEnd, fiscalQ: f.fiscalQ, value: b + d - c - p, fin: f.value }];
+  });
+  const toM = (pts: QuarterPoint[]) => pts.map((p) => ({ ...p, value: p.value / MILLION }));
+
+  return {
+    shareholderReturnTtm: toM(ttm(shr)),
+    debtFinancingTtm: toM(ttm(shr.map((x) => ({ ...x, value: x.fin + x.value })))),
+    sbcTtm: toM(ttm([...q('sbc').values()])),
+  };
+}
+
+/** 买方合计的三条融资 TTM。 */
+export const BUYER_SHR_RET_SERIES = 'SEC_BUYER_SHR_RET_TTM';
+export const BUYER_DEBT_FIN_SERIES = 'SEC_BUYER_DEBT_FIN_TTM';
+export const BUYER_SBC_SERIES = 'SEC_BUYER_SBC_TTM';
 
 /** TTM 三条用 `_TTM` 后缀;单季那条是 `_FCF_Q`(不是 TTM,别混)。 */
 export type SeriesKind = 'GM' | 'CAPEX' | 'FCF' | 'FCFQ' | 'REV' | 'REVG' | 'CAPEXCLOUD';
@@ -765,6 +949,9 @@ export function seriesId(ticker: string, kind: SeriesKind): string {
 export const BUYER_FCF_SERIES = 'SEC_BUYER_FCF_TTM';
 /** 买方**单季** FCF 合计:判据「跌破零轴」的早期读数(TTM 晚半年)。 */
 export const BUYER_FCFQ_SERIES = 'SEC_BUYER_FCF_Q';
+/** 买方合计 capex ÷ 合计 OCF(%),TTM 与单季两版。 */
+export const BUYER_CAPEX_OCF_SERIES = 'SEC_BUYER_CAPEX_OCF_TTM';
+export const BUYER_CAPEX_OCFQ_SERIES = 'SEC_BUYER_CAPEX_OCF_Q';
 
 /**
  * 只保留**尾部连续段**:从最后一点往前走,相邻点间隔超过 maxGapDays 就断开。
@@ -805,5 +992,19 @@ export function aggregateFcf(byTicker: Map<string, QuarterPoint[]>): Point[] {
     // obs_date 取该季各家里最晚的期末——合计要到最后一家的期末才算齐。
     const date = latestIso(points.map((p) => p!.date));
     return [{ date, value: points.reduce((s: number, p) => s + p!.value, 0) }];
+  });
+}
+
+/**
+ * 合计比值(%)= 各家分子之和 ÷ 各家分母之和 × 100 —— **先求和再相除**,不是各家比值的平均
+ * (平均会让体量小的家与 MSFT 同权)。两腿各自按 aggregateFcf 的规则对齐(缺一家不出点),
+ * 再按日期配对:同一季同一批成员的 obs_date 必然相同。分母 ≤ 0 不出点。
+ */
+export function aggregateRatio(num: Map<string, QuarterPoint[]>, den: Map<string, QuarterPoint[]>): Point[] {
+  const d = new Map(aggregateFcf(den).map((p) => [p.date, p.value]));
+
+  return aggregateFcf(num).flatMap((p) => {
+    const y = d.get(p.date);
+    return y !== undefined && y > 0 ? [{ date: p.date, value: (p.value / y) * 100 }] : [];
   });
 }

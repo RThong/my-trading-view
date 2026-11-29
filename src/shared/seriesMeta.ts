@@ -199,6 +199,34 @@ export const SERIES_META: Record<RegimeSeries, SeriesMeta> = {
     unit: '%',
     aliases: ['失业率', 'unemployment', '就业'],
   },
+  initialClaims: {
+    label: '首次申领失业金',
+    category: '通胀·宏观',
+    freq: '周',
+    unit: '千人',
+    aliases: ['icsa', '初请', '就业', 'jobless claims'],
+  },
+  continuingClaims: {
+    label: '持续申领失业金',
+    category: '通胀·宏观',
+    freq: '周',
+    unit: '千人',
+    aliases: ['ccsa', '续请', '就业'],
+  },
+  coreCapexOrders: {
+    label: '核心资本品新订单(非国防剔飞机)',
+    category: '通胀·宏观',
+    freq: '月',
+    unit: '十亿美元',
+    aliases: ['neworder', '资本品', 'capex', '耐用品'],
+  },
+  coreCapexShipments: {
+    label: '核心资本品出货(非国防剔飞机)',
+    category: '通胀·宏观',
+    freq: '月',
+    unit: '十亿美元',
+    aliases: ['anxavs', '资本品', 'capex', '耐用品'],
+  },
   gdpReal: {
     label: '美国实际 GDP 环比年化 (BEA)',
     category: '通胀·宏观',
@@ -241,10 +269,64 @@ export const SERIES_META: Record<RegimeSeries, SeriesMeta> = {
   corePce3m: { label: '核心 PCE 3 个月年化', category: '通胀·宏观', freq: '月', unit: '%', aliases: ['pce', '通胀'] },
   coreCpiRelease: { label: '核心 CPI 发布日', category: '通胀·宏观', freq: '不定', chartable: false, events: true },
   corePceRelease: { label: '核心 PCE 发布日', category: '通胀·宏观', freq: '不定', chartable: false, events: true },
-  ismMfg: { label: 'ISM 制造业 PMI', category: '通胀·宏观', freq: '月', aliases: ['pmi', 'ism'] },
-  ismSvc: { label: 'ISM 服务业 PMI', category: '通胀·宏观', freq: '月', aliases: ['pmi', 'ism'] },
-  ismMfgPrices: { label: 'ISM 制造业 Prices', category: '通胀·宏观', freq: '月', aliases: ['pmi', 'ism'] },
-  ismSvcPrices: { label: 'ISM 服务业 Prices', category: '通胀·宏观', freq: '月', aliases: ['pmi', 'ism'] },
+  ismMfg: { label: 'ISM 制造业 PMI', category: '通胀·宏观', freq: '月', unit: '扩散指数', aliases: ['pmi', 'ism'] },
+  ismSvc: { label: 'ISM 服务业 PMI', category: '通胀·宏观', freq: '月', unit: '扩散指数', aliases: ['pmi', 'ism'] },
+  ismMfgPrices: {
+    label: 'ISM 制造业 Prices',
+    category: '通胀·宏观',
+    freq: '月',
+    unit: '扩散指数',
+    aliases: ['pmi', 'ism'],
+  },
+  ismSvcPrices: {
+    label: 'ISM 服务业 Prices',
+    category: '通胀·宏观',
+    freq: '月',
+    unit: '扩散指数',
+    aliases: ['pmi', 'ism'],
+  },
+  ismMfgNewOrders: {
+    label: 'ISM 制造业 新订单',
+    category: '通胀·宏观',
+    freq: '月',
+    unit: '扩散指数',
+    aliases: ['pmi', 'ism', 'new orders'],
+  },
+  ismMfgEmployment: {
+    label: 'ISM 制造业 就业',
+    category: '通胀·宏观',
+    freq: '月',
+    unit: '扩散指数',
+    aliases: ['pmi', 'ism', 'employment'],
+  },
+  ismMfgInventories: {
+    label: 'ISM 制造业 库存',
+    category: '通胀·宏观',
+    freq: '月',
+    unit: '扩散指数',
+    aliases: ['pmi', 'ism', 'inventories'],
+  },
+  ismSvcNewOrders: {
+    label: 'ISM 服务业 新订单',
+    category: '通胀·宏观',
+    freq: '月',
+    unit: '扩散指数',
+    aliases: ['pmi', 'ism', 'new orders'],
+  },
+  ismSvcEmployment: {
+    label: 'ISM 服务业 就业',
+    category: '通胀·宏观',
+    freq: '月',
+    unit: '扩散指数',
+    aliases: ['pmi', 'ism', 'employment'],
+  },
+  ismSvcInventories: {
+    label: 'ISM 服务业 库存',
+    category: '通胀·宏观',
+    freq: '月',
+    unit: '扩散指数',
+    aliases: ['pmi', 'ism', 'inventories'],
+  },
 
   // ── 情绪·持仓
   fng: daily('情绪·持仓', 'CNN Fear & Greed', undefined, ['恐慌', '贪婪']),
@@ -314,6 +396,15 @@ export const SERIES_META: Record<RegimeSeries, SeriesMeta> = {
 
   // ── 估值·结构
   cape: { label: '席勒 CAPE', category: '估值·结构', freq: '月', aliases: ['估值', '市盈率', 'pe'] },
+  ecy: {
+    label: '超额 CAPE 收益率 ECY(100/CAPE − 实际 10Y)',
+    category: '估值·结构',
+    freq: '月',
+    unit: '%',
+    aliases: ['ecy', '估值', '股权风险溢价', 'erp'],
+  },
+  capeDaily: daily('估值·结构', '席勒 CAPE(日频自算)', undefined, ['估值', '市盈率', 'pe', 'cape']),
+  ecyDaily: daily('估值·结构', '超额 CAPE 收益率 ECY(日频)', '%', ['ecy', '估值', '股权风险溢价', 'erp']),
   spxEqw: daily('估值·结构', '标普 500 ÷ 等权', undefined, ['集中度']),
   vixeqVix: daily('估值·结构', 'VIXEQ / VIX 隐含集中度', undefined, ['集中度']),
   eqwDdSpread: daily('估值·结构', '等权回撤 − 加权回撤', 'pp', ['宽度']),
@@ -540,6 +631,10 @@ export const DERIVED: Partial<Record<RegimeSeries, 'calc' | 'server'>> = {
   pcIndexMa63: 'server',
   nyseAdLine: 'server', // WSJ 每天上涨 − 下跌家数的累加
   reserves: 'server', // 源是百万美元,÷1000 换成十亿美元(乘常数)
+  initialClaims: 'server', // 人 → 千人,周六改标周五
+  continuingClaims: 'server',
+  coreCapexOrders: 'server', // 百万 → 十亿美元
+  coreCapexShipments: 'server',
   dieselCrack: 'server', // ULSD × 42 − WTI
   rbobCrack: 'server', // RBOB × 42 − WTI
   crack321: 'server', // (2 × RBOB + ULSD) × 42 / 3 − WTI
@@ -562,6 +657,9 @@ export const DERIVED: Partial<Record<RegimeSeries, 'calc' | 'server'>> = {
   gasStocksZ5y: 'server',
   distExportsZ5y: 'server',
   eqwDdSpread: 'server', // 两条各算 252 日回撤再相减
+  ecy: 'server', // 100 / CAPE − 同月实际 10Y 日均
+  capeDaily: 'server', // ^GSPC 日收 × 当月 CAPE ÷ 当月均价
+  ecyDaily: 'server', // 100 / 日频 CAPE − 当日实际 10Y
   btcSharpe1y: 'server', // 滚动一年夏普
   btcSupplyDensity: 'server', // 7 日均线
   btcVolume: 'server', // USDT 成交额 ÷ 1e8 → 亿美元
