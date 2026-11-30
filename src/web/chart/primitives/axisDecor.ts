@@ -8,6 +8,7 @@ import type {
   IPrimitivePaneView,
   ISeriesApi,
   ISeriesPrimitive,
+  MouseEventParams,
   PriceFormat,
   SeriesAttachedParameter,
   SeriesType,
@@ -215,16 +216,51 @@ function drawStrip(
   });
   if (tagY === null || last === undefined || tag === undefined || tagY < 0 || tagY > height) return;
 
-  ctx.fillStyle = tag;
-  ctx.fillRect(x + 1, tagY - tagHalf, STRIP_W - 2, tagHalf * 2);
-  ctx.fillStyle = textOn(tag);
+  drawBadge(ctx, series, space, last, tag, x, tagY, tagHalf);
+}
+
+/** 轴上的价格色块(最新值 / 十字线标签共用):整根轴宽、垂直居中在 y */
+function drawBadge(
+  ctx: CanvasRenderingContext2D,
+  series: ISeriesApi<SeriesType>,
+  space: AxisSpace,
+  price: number,
+  bg: string,
+  x: number,
+  y: number,
+  half: number,
+): void {
+  const mode = series.priceScale().options().mode;
+
+  ctx.fillStyle = bg;
+  ctx.fillRect(x + 1, y - half, STRIP_W - 2, half * 2);
+  ctx.fillStyle = textOn(bg);
   // 两位小数(普通坐标同线的价格格式;百分比 / 起点 100 同原生轴的写法);放不下一根轴宽时退回刻度那种少小数的写法
-  const label = space.toLabel(last);
-  const full = relative
+  const label = space.toLabel(price);
+  const full = isRelative(series)
     ? `${label.toFixed(2)}${mode === PriceScaleMode.Percentage ? '%' : ''}`
-    : series.priceFormatter().format(last);
+    : series.priceFormatter().format(price);
   const text = ctx.measureText(full).width <= STRIP_W - 7 ? full : space.text(label);
-  ctx.fillText(text, x + 5, tagY);
+  ctx.fillText(text, x + 5, y);
+}
+
+/** 十字线横线落在 y 时,这根轴上写的价格(同原生轴的十字线标签,画在最新值色块之上) */
+function drawCrosshair(
+  ctx: CanvasRenderingContext2D,
+  series: ISeriesApi<SeriesType>,
+  unit: AxisUnit | undefined,
+  x: number,
+  y: number,
+  bg: string,
+  fontSize: number,
+  chart: IChartApi | undefined,
+): void {
+  const price = series.coordinateToPrice(y);
+  if (price === null) return;
+  const mode = series.priceScale().options().mode;
+  const space = axisSpace(mode, isRelative(series) ? visibleEnd(series, chart, 'from') : undefined, unit);
+
+  drawBadge(ctx, series, space, price, bg, x, y, fontSize / 2 + 3);
 }
 
 /** 轴顶一行里一个单位字样:x = 左端(轴画布坐标,可以伸出画布 —— 右轴伸进图表区是负数,左轴伸进图表区是超过轴宽) */
@@ -273,6 +309,8 @@ class Renderer implements IPrimitivePaneRenderer {
   constructor(
     private readonly decor: AxisDecor,
     private readonly chart: IChartApi | undefined,
+    /** 十字线横线在本格的 y;鼠标不在本格 → undefined */
+    private readonly crossY: number | undefined,
   ) {}
 
   draw(target: Parameters<IPrimitivePaneRenderer['draw']>[0]): void {
@@ -296,6 +334,14 @@ class Renderer implements IPrimitivePaneRenderer {
       const lineTop = heads.length ? HEAD_H : 0;
       strips.forEach((s, k) => {
         drawStrip(ctx, s, width - (slots - k) * STRIP_W, height, lineTop, fontSize, this.chart);
+      });
+
+      const y = this.crossY;
+      const horz = this.chart?.options().crosshair.horzLine;
+      if (y === undefined || y < 0 || y > height || !horz?.visible || !horz.labelVisible) return;
+      strips.forEach((s, k) => {
+        const x = width - (slots - k) * STRIP_W;
+        drawCrosshair(ctx, s.series, s.unit, x, y, horz.labelBackgroundColor, fontSize, this.chart);
       });
     });
   }
@@ -335,12 +381,24 @@ class SpillRenderer implements IPrimitivePaneRenderer {
 export class AxisDecorPrimitive implements ISeriesPrimitive<Time> {
   private decor?: AxisDecor;
   private param?: SeriesAttachedParameter<Time>;
+  private crossY?: number;
+
+  // 多出来的轴是自己画的,图表库不给它十字线标签:记下鼠标在本格的 y(十字线是 Normal 模式,横线就在鼠标处)
+  private readonly onCrosshair = (e: MouseEventParams<Time>): void => {
+    const pane = this.param?.series.getPane().paneIndex();
+    const y = e.point && e.paneIndex === pane ? e.point.y : undefined;
+    if (y === this.crossY) return;
+    this.crossY = y;
+    if (this.decor?.strips.length) this.param?.requestUpdate();
+  };
 
   attached(param: SeriesAttachedParameter<Time>): void {
     this.param = param;
+    param.chart.subscribeCrosshairMove(this.onCrosshair);
   }
 
   detached(): void {
+    this.param?.chart.unsubscribeCrosshairMove(this.onCrosshair);
     this.param = undefined;
   }
 
@@ -363,6 +421,8 @@ export class AxisDecorPrimitive implements ISeriesPrimitive<Time> {
   priceAxisPaneViews(): IPrimitivePaneView[] {
     const decor = this.decor;
     // normal:画在原生刻度之后(底色能压住轴顶那截的刻度短线)、最新值标签和十字线标签之前(鼠标移到轴顶时标签不被单位字样盖住)
-    return decor ? [{ zOrder: () => 'normal', renderer: () => new Renderer(decor, this.param?.chart) }] : [];
+    return decor
+      ? [{ zOrder: () => 'normal', renderer: () => new Renderer(decor, this.param?.chart, this.crossY) }]
+      : [];
   }
 }

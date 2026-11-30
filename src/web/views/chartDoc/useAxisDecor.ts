@@ -169,7 +169,10 @@ export function useAxisDecor(
     [...prims].forEach(([key, { s, prim }]) => {
       const next = wanted.get(key);
       if (next?.host === s) return;
+      // 宿主线已被 removeSeries 删掉时图表库不会调插件的 detached(),得自己调:不然它订阅的十字线回调留在图上,
+      // 下次移动鼠标取不到格就抛错,排在后面的十字线监听(悬停图例等)全收不到
       if (seriesRef.current && [...seriesRef.current.values()].includes(s)) s.detachPrimitive(prim);
+      else prim.detached();
       prims.delete(key);
     });
     wanted.forEach(({ host, decor }, key) => {
