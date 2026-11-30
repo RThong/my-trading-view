@@ -33,14 +33,6 @@
   "css": { "parser": { "tailwindDirectives": true } },
   // 2.6 起 Biome 也格式化 Markdown:文档(AGENTS / README / docs)是手工排版的长表格与缩进列表,不交给格式化器
   "markdown": { "formatter": { "enabled": false } },
-  // noComponentHookFactories 按「首字母大写的函数 = 组件」判断:moomoo SDK 的 mock 方法(GetOptionChain 等)
-  // 首字母大写,会被误报成组件工厂。只豁免这两个测试文件,别放宽到整个 src/server(以后那里有 React 代码时规则得管)
-  "overrides": [
-    {
-      "includes": ["**/src/server/fetchers/moomooClient.test.ts", "**/src/server/jobs/moomooOptions.test.ts"],
-      "linter": { "rules": { "correctness": { "noComponentHookFactories": "off" } } }
-    }
-  ],
   "javascript": {
     "formatter": { "quoteStyle": "single", "semicolons": "always", "trailingCommas": "all" }
   },

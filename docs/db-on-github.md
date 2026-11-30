@@ -1,6 +1,6 @@
 # 方案:库放 GitHub、由 Actions 跑 daily
 
-> 状态:**已定做**(2026-11-19 用户定,不做「本机跑完再上传」的过渡方案)。还没动手;12-01 切 CBOE、看一天,最早 12-03 动手(见「下一步」)。
+> 状态:**已定做**(2026-11-19 用户定,不做「本机跑完再上传」的过渡方案)。还没动手;CBOE 已于 11-30 切完,12-01 看一天,最早 12-02 动手(见「下一步」)。
 > ⚠️ my-trading-view 是**公开仓库**:workflow 与 Release 都不能放这里(公开仓库的 Release 人人能下,库里有授权数据,Actions 日志也公开)。
 > 放私有仓库(倾向直接用 `market-snapshots`:已有 cron-job.org 触发),checkout 公开的 my-trading-view 代码来跑。
 > 起因:真实库只在家里那台电脑,公司电脑是空库;本机常关机 / 没网,快照型数据漏一天补不回。
@@ -25,7 +25,7 @@
 
 ## 限制 / 要先解决的
 
-1. **moomoo 期权只能在本机跑**(要连本机 OpenD,moomoo 把远程 IP 登录判为风险)→ 先按 `docs/options-cboe-switch.md` 切到 CBOE 主源(计划 2026-11-21 前后),之后就没有必须在本机跑的组。
+1. **moomoo 期权只能在本机跑**(要连本机 OpenD,moomoo 把远程 IP 登录判为风险)→ ~~先切到 CBOE 主源~~ → 2026-11-30 已切(见 `docs/options-cboe-switch.md`),没有必须在本机跑的组了。
 2. ~~**API key 放 GitHub Secrets**~~ → 2026-11-19 已配 `FRED_API_KEY` / `SEC_USER_AGENT` / `DART_API_KEY`(定时任务只用这三个;EIA / e-Stat 是读时现拉,不用放)。
 3. ~~**云 IP 可能被部分源拦**~~ → **2026-11-19 实测全通**:在 Actions(美国弗吉尼亚、微软 IP)用空库真跑 `daily` / `cryptoDaily` / `aiChainFundamentals`,带上 Secrets(`FRED_API_KEY` / `SEC_USER_AGENT` / `DART_API_KEY`,已配在 `market-snapshots`),除 moomoo 外所有组都拉到了(SEC 季报 partial 是空库缺分部历史 + 一次 SEC 502,不是被拦)。三个任务共约 2.5 分钟。Binance 回 451,但它是读时现拉、跑在本机看板,不受影响;其它读时现拉的源(JPX / FINRA / 内閣府 / MOF 等)同理不用测。
 4. **额度**:私有仓库免费每月 2000 分钟。2026-11-19 实测三个任务一轮约 2.5 分钟(按分钟向上取整约 3 分钟),一天两轮(主 + 补)约 6 分钟,每月约 200 分钟,够用。
@@ -38,9 +38,8 @@
 
 都要等 Actions 稳定跑过几天、备份轮转确认生效之后再停:
 
-- `scripts/backup-db.sh` 与 `scripts/daily-with-opend.sh` 里调它的那段(iCloud 备份)
+- `scripts/backup-db.sh` 与 `scripts/daily-run.sh` 里调它的那段(iCloud 备份)
 - 家里的 launchd 定时任务(`com.mtv.daily` / `com.mtv.sec` / `com.mtv.crypto`)—— **停之前先问用户**
-- `scripts/daily-with-opend.sh` 里起 OpenD 那部分(CBOE 切完后 moomoo 不再需要)
 - `market-snapshots` 的 `fetch.sh` + `data` 分支、本机 `jobs/cboeArchive` 等读存档的路径(见上「想要的样子」末条)
 
 ## 下一步
@@ -51,8 +50,8 @@
 
 三件都过了。时间线(2026-11-30 定):
 
-4. **12-01 切 CBOE 主源** → **12-02 看一天**:5 个期权标的有 12-01 的行且来源是 CBOE;VIX 那行 `fetched_at` 落在 `archiveUsable` 窗口;状态灯 / 数据健康页没有新红灯;「期权」页 25Δ 连得上、没台阶。都正常才往下。
-5. **最早 12-03 搬库**,约 1 天:
+4. ~~12-01 切 CBOE 主源~~ **11-30 已切** → **12-01 看一天**:6 个期权标的(QQQ / VIX / TLT / GLD / USO / IBIT)有 11-30 的行且来源是 CBOE;VIX 那行 `fetched_at` 落在 `archiveUsable` 窗口;状态灯 / 数据健康页没有新红灯;「期权」页 25Δ 连得上、没台阶。都正常才往下。
+5. **最早 12-02 搬库**,约 1 天:
    1. 在 `market-snapshots` 加 workflow,先拿一个零依赖的组(如 `vx_term_structure`)跑通「下载库 → 跑组 → 上传」,再放开全部组;
    2. 加上传前校验 + 14 日 / 12 周轮转(见上「已定的取舍」);
    3. cron-job.org 加主 + 补两个触发点(美东收盘后、VIX 夜盘前);

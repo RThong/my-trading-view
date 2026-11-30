@@ -10,7 +10,7 @@ import { lastClosedTradingDate } from '../analytics/tradingCalendar';
 import { secondExpiryUnderlyings } from '../../shared/marketCatalog';
 import type { OptionChainSnapshot, OptionContract, OptionsChainClient } from '../fetchers/optionsChain';
 
-// 25Δ 选取直接用 moomoo 为每个合约返回的 delta(交易所级、已算好)。
+// 25Δ 选取直接用数据源为每个合约返回的 delta(CBOE 给现成的;Deribit 由 fetcher 用 Black-76 自算)。
 // 之前为兼容无 Greeks 的 Yahoo 而自己用 BS 重算,Yahoo 期权源已删除,故去掉。
 
 const TARGET_DTE = 30;
@@ -37,11 +37,10 @@ export function select25Delta(chain: OptionChainSnapshot): Selection {
   };
 }
 
-// 依赖 moomoo 的符号约定:put delta 为负、call delta 为正。已用真实 OpenD
-// 抓取的链核实(SPY 6/19:249 个 put delta 全 <=0,728P=-0.2507 与 App 一致)。
+// 依赖符号约定:put delta 为负、call delta 为正(CBOE / Deribit 都是;当初用 moomoo 真实链核实过)。
 /** 取 delta 最接近 target 的合约;忽略没有 delta 或没有报价的合约。 */
 function pickClosestDelta(arr: OptionContract[], target: number): OptionContract {
-  // moomoo 对还没报价的合约(如刚挂牌的到期日)把 delta / IV 全填 0 而不是 null;
+  // 没报价的合约(如刚挂牌的到期日、深度价外)delta / IV 被填 0 而不是 null(CBOE 如此,原 moomoo 也是);
   // 不剔掉就会选中 delta=0 的合约、写进 IV=0(.VIX 2026-10-28 实测)。
   const quoted = arr.filter((c) => typeof c.delta === 'number' && c.delta !== 0 && c.impliedVolatility > 0);
   if (quoted.length === 0) throw new Error('期权链缺少有效 delta / IV(全为 0 或缺失),无法选取 25Δ');
@@ -50,20 +49,17 @@ function pickClosestDelta(arr: OptionContract[], target: number): OptionContract
 
 type RunOpts = {
   db: Database;
-  /** 数据来源,存入两张表的 source 列('moomoo' | 'deribit')。 */
+  /** 数据来源,存入两张表的 source 列('cboe' | 'deribit';2026-11-30 前的历史行还有 'moomoo' / 'moomoo-recalc')。 */
   source: string;
   /** 要做快照的标的,例如 ['SPY']。原样存储为 `underlying` 键。 */
   underlyings: string[];
   client: OptionsChainClient;
   /** 另抓第二档(月度)到期日的标的;缺省按标的目录(secondExpiry)。 */
   secondExpiry?: readonly string[];
-  /** 落库用的标的键(缺省 = 原样)。并行试跑另一个源时加后缀(如 `SPY@cboe`),免得覆盖主源同一天的行 ——
-   *  两张表的主键不含 source;页面按具体标的名读,带后缀的行不会上图。 */
-  storeKey?: (u: string) => string;
   /** 交易日只认 client 给的(取不到就整轮失败、不写库),不回退本地推算 —— 本地推算不认交易所假日,
-   *  假日前后会把数据写到错误日期。CBOE 用(它的交易日来自文件里的成交时间);moomoo 维持回退。 */
+   *  假日前后会把数据写到错误日期。CBOE 用(它的交易日来自文件里的成交时间);Deribit 维持回退。 */
   strictTradingDate?: boolean;
-  /** 已从别处(Actions 存档)写好的 `落库键|交易日`:这些标的当天不再抓、不覆盖(存档是收盘后抓的,本机抓的 VIX 是夜盘报价)。 */
+  /** 已从别处(Actions 存档)写好的 `标的|交易日`:这些标的当天不再抓、不覆盖(存档是收盘后抓的,本机抓的 VIX 是夜盘报价)。 */
   covered?: Set<string>;
   /** 写进 fetched_at 的抓取时刻;重放存档时传存档那一刻,缺省 = 现在。 */
   fetchedAt?: Date;
@@ -81,9 +77,11 @@ export type OptionsSnapshotResult = {
 const SECOND_EXPIRY_MIN_DTE = 60;
 
 export async function runOptionsSnapshot(opts: RunOpts): Promise<OptionsSnapshotResult> {
-  // 打戳日期:优先用 client 的权威交易日(moomoo Qot_RequestTradeDate,认假期);
+  // 打戳日期:优先用 client 给的交易日(CBOE 取自文件里的最后成交时间,认假期);
   // 取不到(Deribit 无此方法 / 调用失败)则回退本地推算(只跳周末、不认假期)。
   // 整批一个日期(同一市场同一交易日)。
+  // 存档已覆盖全部标的时也照样先取交易日(CBOE 要多拉一份 QQQ):本机连不上 CBOE 就整组失败、亮红灯,
+  // 提示「存档断了时的兜底路也断了」(用户 2026-11-17 定),不因存档全覆盖就静默记成功。
   let snapshotDate: string;
   try {
     const d = await opts.client.getTradingDate?.();
@@ -101,22 +99,21 @@ export async function runOptionsSnapshot(opts: RunOpts): Promise<OptionsSnapshot
   const rows: Options25DeltaRow[] = [];
   const failures: string[] = [];
   const secondExpiry = new Set(opts.secondExpiry ?? secondExpiryUnderlyings());
-  const key = opts.storeKey ?? ((u: string) => u);
 
   const toRaw = (u: string, chain: OptionChainSnapshot): OptionChainRawRow => ({
-    underlying: key(u),
+    underlying: u,
     source: opts.source,
     snapshotDate,
     expiry: chain.expirationDate,
     underlyingPrice: chain.underlyingPrice,
     // 归档完整的 chain(gzip 压缩),供日后分析使用(max pain、OI 分布、GEX 等)。
-    // moomoo 的 chain 自带 Greeks,因此 GEX 可以直接从归档数据推导,无需重新定价。
+    // CBOE 的 chain 自带 Greeks,因此 GEX 可以直接从归档数据推导,无需重新定价。
     chainJsonGz: Bun.gzipSync(new TextEncoder().encode(JSON.stringify({ calls: chain.calls, puts: chain.puts }))),
   });
 
   // 每个标的独立处理,成功一个就立刻落库:某个标的失败(抓取出错、超时、缺 delta 等)只记下来,
   // 不影响其它标的;也不会因为后面的标的卡住 / 进程被杀,把前面已拿到的数据一起丢掉(快照型补不回来)。
-  const todo = opts.underlyings.filter((x) => !opts.covered?.has(`${key(x)}|${snapshotDate}`));
+  const todo = opts.underlyings.filter((x) => !opts.covered?.has(`${x}|${snapshotDate}`));
   for (const u of todo) {
     try {
       const chain = await opts.client.fetchChain(u, TARGET_DTE);
@@ -124,7 +121,7 @@ export async function runOptionsSnapshot(opts: RunOpts): Promise<OptionsSnapshot
 
       // IV 以百分数存储(例如 16.63),方便图表坐标轴显示。
       const row: Options25DeltaRow = {
-        underlying: key(u),
+        underlying: u,
         source: opts.source,
         snapshotDate,
         callIv: sel.callIv * 100,

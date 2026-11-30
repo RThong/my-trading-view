@@ -1,8 +1,6 @@
 /**
- * 美股交易日工具。两条路径:
- *  - lastClosedFrom(tradingDays):给定权威交易日列表(moomoo Qot_RequestTradeDate),
- *    返回最近一个*已收盘*的交易日。认假期(因为列表本身已扣假期)。打戳主用这个。
- *  - lastClosedTradingDate():无列表时的兜底——本地按 ET 推算,只跳周末、不认假期。
+ * 美股交易日工具。lastClosedTradingDate():本地按 ET 推算最近已收盘交易日,只跳周末、不认假期
+ * (要认假期的用数据源给的交易日,如 CBOE 期权链文件里的成交时间)。
  * 「已收盘」判定:美东 16:00 前视为当日未收盘。
  */
 
@@ -24,24 +22,13 @@ export function nyParts(now: Date): { date: string; hour: number } {
   return { date: `${m.year}-${m.month}-${m.day}`, hour: Number(m.hour) % 24 };
 }
 
-/**
- * 权威交易日列表(升序 'YYYY-MM-DD',已扣假期)→ 最近一个已收盘交易日。
- * 美东 16:00 前,今日视为未收盘(只认严格早于今日的)。列表为空返回 null。
- */
-export function lastClosedFrom(tradingDays: string[], now: Date = new Date()): string | null {
-  const { date: today, hour } = nyParts(now);
-  // tradingDays 契约为升序(见 fetchUsTradingDates),filter 保序 → 取末位即最大。
-  const eligible = tradingDays.filter((d) => d < today || (d === today && hour >= 16));
-  return eligible.length ? eligible[eligible.length - 1] : null;
-}
-
 /** getUTCDay() → 退回到上一个周五要减几天(0 = 周日、6 = 周六),工作日不在表里。 */
 const WEEKEND_BACK_TO_FRIDAY: Record<number, number> = { 0: 2, 6: 1 };
 
 /**
- * 兜底:无权威列表时,按 ET 本地推算最近已收盘交易日。
+ * 按 ET 本地推算最近已收盘交易日。
  * 规则:ET 未到 16:00 先回退一天;再跨过周六/周日。**不认交易所节假日**
- * (节假日会得到上一个周五/周四,可能差一天)——所以优先用 lastClosedFrom。
+ * (节假日会得到上一个周五/周四,可能差一天)。
  */
 export function lastClosedTradingDate(now: Date = new Date()): string {
   const { date, hour } = nyParts(now);

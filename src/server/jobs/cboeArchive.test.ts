@@ -65,10 +65,10 @@ describe('cboeArchive', () => {
     });
     const db = setup();
 
-    const covered = await ingestArchivedOptions(db, archiveRuns(dir), ['SPY', '.VIX'], (u) => `${u}@cboe`);
+    const covered = await ingestArchivedOptions(db, archiveRuns(dir), ['SPY', '.VIX']);
 
-    expect([...covered]).toEqual(['SPY@cboe|2026-11-13']);
-    expect(rowsOf(db)).toEqual([{ underlying: 'SPY@cboe', snapshot_date: '2026-11-13', put_iv: 20 }]);
+    expect([...covered]).toEqual(['SPY|2026-11-13']);
+    expect(rowsOf(db)).toEqual([{ underlying: 'SPY', snapshot_date: '2026-11-13', put_iv: 20 }]);
   });
 
   it('交易日逐文件定;同一「标的|交易日」只认最早那份', async () => {
@@ -82,7 +82,7 @@ describe('cboeArchive', () => {
     });
     const db = setup();
 
-    await ingestArchivedOptions(db, archiveRuns(dir), ['SPY', '.VIX'], (u) => u);
+    await ingestArchivedOptions(db, archiveRuns(dir), ['SPY', '.VIX']);
 
     // VIX 那份交易日是 11-12,而抓取时刻不在 11-12 的窗口里 → 不收
     expect(rowsOf(db)).toEqual([{ underlying: 'SPY', snapshot_date: '2026-11-13', put_iv: 20 }]);

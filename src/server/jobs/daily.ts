@@ -1,7 +1,3 @@
-// ponytail: 静音 moomoo-api SDK 的 console.debug 噪音(每次断开/异常都 dump 整个 WebSocket Event)。
-// 我们自己不用 console.debug。改用打补丁会被 bun install 冲掉,这里一行覆盖最省。
-console.debug = () => {};
-
 import type { Database } from 'bun:sqlite';
 import { openDb, migrate } from '../storage/db';
 import {
@@ -13,7 +9,6 @@ import {
 } from '../storage/repository';
 import { lastClosedTradingDate } from '../analytics/tradingCalendar';
 import { OPTIONS_UNDERLYINGS } from '../config';
-import { defaultMoomooOptionsClient } from '../fetchers/moomooOptions';
 import type { OptionsChainClient } from '../fetchers/optionsChain';
 import { runOptionsSnapshot } from './optionsSnapshot';
 import { createCboeOptionsClient } from '../fetchers/cboeOptions';
@@ -41,13 +36,12 @@ const JGBI_PROBE = JGBI_SERIES.nominal;
 
 type RunDailyJobOpts = {
   db: Database;
-  /** CBOE 延迟期权链(并行试跑,注入式;CLI 传 createCboeOptionsClient,测试省略以免联网)。 */
-  cboeOptionsClient?: OptionsChainClient;
   /** Actions 快照存档(注入式;CLI 传 syncedArchiveRuns,测试省略以免联网)。CBOE / Deribit 期权、ICE、MOVE、WSJ 市场日志先把存档写进库,再自己抓。 */
   archiveRuns?: () => ArchiveRun[];
-  /** moomoo 期权标的(如 ['SPY', '.VIX'])。需配合 optionsClient 使用。 */
-  optionsUnderlyings?: string[];
+  /** 期权链 client(CBOE 延迟期权链,注入式;CLI 传 createCboeOptionsClient,测试省略以免联网)。 */
   optionsClient?: OptionsChainClient;
+  /** 期权标的,缺省 OPTIONS_UNDERLYINGS。 */
+  optionsUnderlyings?: string[];
   /** Deribit 加密期权标的(如 ['BTC'])。需配合 cryptoOptionsClient 使用。 */
   cryptoOptionsUnderlyings?: string[];
   cryptoOptionsClient?: OptionsChainClient;
@@ -105,7 +99,6 @@ async function runOptionsGroup(
   source: string,
   underlyings: string[],
   client: OptionsChainClient,
-  storeKey?: (u: string) => string,
   covered?: () => Promise<Set<string>>,
 ): Promise<void> {
   await withJobRun(db, jobName, async () => {
@@ -125,7 +118,6 @@ async function runOptionsGroup(
       source,
       underlyings,
       client,
-      storeKey,
       strictTradingDate,
       covered: done,
     });
@@ -135,24 +127,19 @@ async function runOptionsGroup(
 }
 
 export async function runDailyJob(opts: RunDailyJobOpts): Promise<void> {
-  // 期权快照:moomoo(股票/ETF/指数)与 Deribit(加密)各记一个 job,互不连累。
-  if (opts.optionsUnderlyings?.length && opts.optionsClient) {
-    await runOptionsGroup(opts.db, 'options', 'moomoo', opts.optionsUnderlyings, opts.optionsClient);
-  }
-  // 并行试跑:CBOE 延迟期权链,同一批标的,落库键带 `@cboe` 后缀(不覆盖 moomoo、不上图)。
-  // 对照几个交易日、确认能接上后再切成主源(见 docs/data-sources-candidates.md §1.4)
-  if (opts.cboeOptionsClient) {
-    const key = (u: string) => `${u}@cboe`;
+  // 期权快照:CBOE(股票/ETF/指数)与 Deribit(加密)各记一个 job,互不连累。
+  // VIX 只收收盘后、夜盘前抓的:先写 Actions 存档,本机实抓前过夜盘闸门(见 jobs/cboeArchive)
+  if (opts.optionsClient) {
+    const underlyings = opts.optionsUnderlyings ?? OPTIONS_UNDERLYINGS;
     const runs = opts.archiveRuns;
     await runOptionsGroup(
       opts.db,
-      'options_cboe',
+      'options',
       'cboe',
-      OPTIONS_UNDERLYINGS,
-      guardVixNightSession(opts.cboeOptionsClient),
-      key,
+      underlyings,
+      guardVixNightSession(opts.optionsClient),
       // async:runs() 同步抛的错也变成 rejected,由 runOptionsGroup 的 catch 兜住,不挡本机自己抓
-      runs && (async () => ingestArchivedOptions(opts.db, runs(), OPTIONS_UNDERLYINGS, key)),
+      runs && (async () => ingestArchivedOptions(opts.db, runs(), underlyings)),
     );
   }
   if (opts.cryptoOptionsUnderlyings?.length && opts.cryptoOptionsClient) {
@@ -164,7 +151,6 @@ export async function runDailyJob(opts: RunDailyJobOpts): Promise<void> {
       'deribit',
       underlyings,
       opts.cryptoOptionsClient,
-      undefined,
       runs && (async () => ingestArchivedDeribit(opts.db, runs(), underlyings)),
     );
   }
@@ -417,10 +403,9 @@ export async function runPendingGroups(db: Database, table: GroupTable, force: s
 }
 
 const DAILY_GROUPS: GroupTable = {
-  options: () => ({ optionsUnderlyings: OPTIONS_UNDERLYINGS, optionsClient: defaultMoomooOptionsClient() }),
+  options: () => ({ optionsClient: createCboeOptionsClient(), archiveRuns: syncedArchiveRuns }),
   vx_term_structure: () => ({ vxUpdater: updateVxTermStructure }),
   eris_snapshot: () => ({ erisUpdater: updateErisSnapshot }),
-  options_cboe: () => ({ cboeOptionsClient: createCboeOptionsClient(), archiveRuns: syncedArchiveRuns }),
   ice_cds: () => ({ iceCdsUpdater: updateIceCds, archiveRuns: syncedArchiveRuns }),
   sbg_cds: () => ({ sbgCdsUpdater: (db: Database) => updateDtccCds(db) }),
   dtcc_zcis: () => ({ zcisUpdater: (db: Database) => updateDtccZcis(db) }),

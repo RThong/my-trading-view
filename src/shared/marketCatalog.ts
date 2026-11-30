@@ -6,7 +6,7 @@
 // 指数无现货)仍留在各 job/adapter,不塞进这里。
 export type MarketAsset = {
   underlying: string; // 数据键 / 期权代码(SPY / .VIX / BTC / XLP)
-  optionSource: 'moomoo' | 'deribit' | 'none'; // none = 不抓期权链(XLP 只做价格;SMH 另有现货 + VRP)
+  optionSource: 'cboe' | 'deribit' | 'none'; // none = 不抓期权链(XLP 只做价格;SMH 另有现货 + VRP)
   tab?: { id: string; label: string }; // 有 → 进「期权」视角横 tab(XLP 无)
   index?: boolean; // 指数(.VIX):无现货报价,不抓 price
   vrp?: { ivIndex: string; window: number; periodsPerYear: number }; // 有 → 做 VRP;spot 恒 = underlying
@@ -25,30 +25,30 @@ export const MARKET_CATALOG: MarketAsset[] = [
   },
   {
     underlying: 'QQQ',
-    optionSource: 'moomoo',
+    optionSource: 'cboe',
     tab: { id: 'qqq', label: 'QQQ' },
     vrp: { ivIndex: 'VXN', window: 21, periodsPerYear: 252 },
   },
   // 指数,无现货 / 无 VRP。第二档按 VIX 月度(周三,与 VX 期货同日结算)。
-  { underlying: '.VIX', optionSource: 'moomoo', tab: { id: 'vix', label: 'VIX' }, index: true, secondExpiry: true },
+  { underlying: '.VIX', optionSource: 'cboe', tab: { id: 'vix', label: 'VIX' }, index: true, secondExpiry: true },
   {
     // VXTLT = CBOE 按 TLT 期权编的 30 天波动率指数(2004 起)。
     underlying: 'TLT',
-    optionSource: 'moomoo',
+    optionSource: 'cboe',
     tab: { id: 'tlt', label: 'TLT' },
     vrp: { ivIndex: 'VXTLT', window: 21, periodsPerYear: 252 },
     secondExpiry: true,
   },
   {
     underlying: 'GLD',
-    optionSource: 'moomoo',
+    optionSource: 'cboe',
     tab: { id: 'gld', label: 'GLD' },
     vrp: { ivIndex: 'GVZ', window: 21, periodsPerYear: 252 },
     secondExpiry: true,
   },
   {
     underlying: 'USO',
-    optionSource: 'moomoo',
+    optionSource: 'cboe',
     tab: { id: 'uso', label: 'USO' },
     vrp: { ivIndex: 'OVX', window: 21, periodsPerYear: 252 },
     secondExpiry: true,
@@ -65,7 +65,7 @@ export const MARKET_CATALOG: MarketAsset[] = [
     // 隐含腿用 BITVX(CBOE 按 IBIT 期权编,2025-01 起),不用 DVOL(Deribit 7×24 口径,对不上美股时段)。
     // IBIT 只在美股时段交易 → RV 年化 252,不是 BTC 的 365。
     underlying: 'IBIT',
-    optionSource: 'moomoo',
+    optionSource: 'cboe',
     vrp: { ivIndex: 'BITVX', window: 21, periodsPerYear: 252 },
     secondExpiry: true,
   },
@@ -87,7 +87,7 @@ export function secondExpiryUnderlyings(): string[] {
   return MARKET_CATALOG.filter((a) => a.secondExpiry).map((a) => a.underlying);
 }
 
-/** 某期权源的标的清单(moomoo / deribit 白名单;none = 仅价格如 XLP)。 */
+/** 某期权源的标的清单(cboe / deribit 白名单;none = 仅价格如 XLP)。 */
 export function optionUnderlyings(source: MarketAsset['optionSource']): string[] {
   return MARKET_CATALOG.filter((a) => a.optionSource === source).map((a) => a.underlying);
 }

@@ -48,13 +48,12 @@ $(equity_intervals)
         <string>/bin/bash</string>
         <string>$ROOT/scripts/wait-net.sh</string>
         <string>/bin/bash</string>
-        <string>$ROOT/scripts/daily-with-opend.sh</string>
+        <string>$ROOT/scripts/daily-run.sh</string>
     </array>
     <key>WorkingDirectory</key><string>$ROOT</string>
     <key>EnvironmentVariables</key>
     <dict>
         <key>PATH</key><string>/opt/homebrew/bin:/usr/bin:/bin</string>
-        <key>OPEND_READY_TIMEOUT</key><string>300</string>
     </dict>
     <key>StandardOutPath</key><string>$ROOT/data/logs/daily-cron.log</string>
     <key>StandardErrorPath</key><string>$ROOT/data/logs/daily-cron.log</string>

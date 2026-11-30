@@ -1,7 +1,7 @@
 /**
  * Deribit 加密期权链抓取器(BTC/ETH)。
  *
- * 返回 fetchers/optionsChain.ts 定义的 OptionChainSnapshot,与 moomoo 一致,后续流水线
+ * 返回 fetchers/optionsChain.ts 定义的 OptionChainSnapshot,与 CBOE 一致,后续流水线
  * (select25Delta、归档)无需关心来源。Deribit 公开 REST API 免 key,一条链只打三次:
  *   - get_instruments              → 列出某币种所有未到期期权(含 strike/类型/到期时间戳)
  *   - get_book_summary_by_currency → 全部期权的 mark_iv / 同到期远期价 / 买卖价 / OI,一次拿全

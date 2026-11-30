@@ -44,15 +44,15 @@
 | **DTCC(CFTC 辖区:信用指数成交)** | CDX 北美 IG / HY 主力 5Y 成交(`DTCC_CDX_{IG,HY}`,补 ICE 开始存之前的历史,读时接在 `ICE_CDX_*` 前面) | 日频,每天各几百笔 | 零(zip 用 `fflate`) | `kgc0418-tdw-data-0.s3.amazonaws.com/cftc/eod/CFTC_CUMULATIVE_CREDITS_YYYY_MM_DD.zip`(免 key;指数归 CFTC、单名归 SEC,是同一家的两份文件),见 `fetchers/dtccCdx`。按 `UPI Underlier Name` = `CDX.NA.IG` / `CDX.NA.HY` + `UPI FISN` = `NA/CDS Corp Idx`(带 `Tra` 的是分层、`Swt` 是期权)认;不带系列号,主力按到期日认:IG 与单名同一套 3/20、9/20 换新,⚠️ **HY 晚一周(3/27、9/27)**,按 IG 的日子认会把 HY 换新后头一周整周滤光(`onTheRunExpiry`)。⚠️ **报价写法按指数不同**(`Spread notation-Leg 1`):IG `3` = 小数利差(0.00585 = 58.5bp),HY `1` = 价、`3` = 价 ÷ 10000(0.0106 = 106.2,**不是**利差)。每天取全部成交价中位数;撤销、晚报、拉失败那天的补报同单名规则剔 | **只手动回填**:`bun run src/server/jobs/dtccCdxSnapshot.ts`(2026-11-14 已回填);源滚动约 2.2 年 |
 | **DTCC(CFTC 辖区:利率掉期成交)** | 美元零息通胀掉期 1Y / 2Y(`DTCC_ZCIS_{1Y,2Y}` → `zcis1y` / `zcis2y`,补 BEI 没有的短端;通胀 ›「通胀走势」末格) | 日频(工作日通常十几到几十笔,2026-11 实测 1Y 6~43、2Y 9~23;美国假日可能为 0) | 零(zip 用 `fflate`) | `kgc0418-tdw-data-0.s3.amazonaws.com/cftc/eod/CFTC_CUMULATIVE_RATES_YYYY_MM_DD.zip`(免 key,约 1.4MB / 解开 13MB 全币种利率掉期),见 `fetchers/dtccZcis`。按 `UPI FISN` = `NA/Swap Infl Idx USD` + `UPI Underlier Name` = `USA-CPI-U` 认,固定利率可能在 Leg 1 或 Leg 2(小数)。⚠️ **只收即期起息**(起息日在成交日后 0~6 天,**下限也要卡**):混着几个月前起息的老化合约,不剔时 1Y 中位数 2.658% 对真值 2.113%。每天取中位数,不足 3 笔不出点;撤销、晚报、拉失败那天的补报同单名规则剔。同文件里的美元 / 日元 OIS **评估后不接**(见候选文档 §1.3 / §2.0) | **落库**(daily `dtcc_zcis` 分组,每轮重拉最近 14 天覆盖写;`bun run src/server/jobs/dtccZcisSnapshot.ts --backfill`,2026-11-14 已回填)。源滚动约 2.0 年(最早 2024-11-10) |
 | **DTCC(CFTC 辖区:外汇期权成交)** | 美元/日元普通期权成交 → 反推 1 个月平值隐含波动率 `DTCC_USDJPY_IV1M` → `usdjpyIv1m`(%,「日本 › 日元」波动率格的蓝线,叠在已实现 `usdjpyRv21` 上) | 日频(工作日几十到一百多笔,1 个月平值附近每天约 20~100 笔) | 零(zip 用 `fflate`) | `kgc0418-tdw-data-0.s3.amazonaws.com/cftc/eod/CFTC_CUMULATIVE_FOREX_YYYY_MM_DD.zip`(免 key,约 1~2MB,大头是 NDF 远期),见 `fetchers/dtccFxOptions` + 定价 `analytics/fxImpliedVol`。按 `UPI FISN` = `NA/O Van {Call,Put} JPY USD` + 货币对 `USD/JPY` 认(`Bar` / `Dig` / `Targ` 是障碍 / 数字 / 目标累计,不收);看涨 = Call currency USD。⚠️ **文件没有成交时刻的即期汇率**:用当天 Yahoo `JPY=X` 收盘(已按 `realignFxDaily` 拼回真实收盘)反推,单笔误差可达几个点(估的汇率偏高 → 看涨显便宜、看跌显贵)→ 只收 20~40 天到期、行权价离远期 ±2%,**看涨、看跌各取中位数再平均**,两边各 ≥3 笔才出点;按成交时刻在开收盘之间插值实测无帮助。美元利率读库 `ERIS_OIS_1M`,日元利率写死 0.75%(0.25%~1.25% 只差约 0.03 点)。⚠️ 名义本金封顶写成 `150000000+` 的大单期权费对不上,不收。撤销 / 晚报 / 拉失败那天的补报同单名规则剔。原型对照:隐含 − 已实现中位 +0.9、65% 的日子为正。⚠️ 与新闻读数对账(2026-11-15):平静期误差零点几(2024-11 路透社 10.35 → 11.9 vs 本序列 10.34 → 11.79),**急升峰值偏低 1~3 点**(2026-09 报道 11.6 vs 10.8、2026-03 报道 13.8 vs 10.6)—— 报道是盘中高点、这里是全天中位数 | **落库**(daily `dtcc_fx_vol` 分组,每轮重拉最近 14 天覆盖写;`bun run src/server/jobs/dtccFxVolSnapshot.ts --backfill`,2026-11-15 已回填,511 天)。源滚动约 2 年(最早 2024-11-02,之后零星缺天回 403),**不含 2024-08 carry 平仓** |
-| **moomoo** | 期权链(股票/ETF/指数:QQQ/.VIX 等;SPY 2026-11-20 起不抓,25Δ 改用上面的 CBOE VIX 分解) | 日频 | `moomoo-api` | 本地 OpenD WebSocket `127.0.0.1:33333` | **仅当天快照,不可回填** |
+| **CBOE 延迟期权链** | 期权链(ETF / 指数:QQQ / .VIX / TLT / GLD / USO / IBIT;SPY 2026-11-20 起不抓,25Δ 改用上面的 CBOE VIX 分解)→ 25Δ IV / skew + 原始链归档。2026-11-30 起替换 moomoo | 日频 | 零 | `cdn-api.cboe.com/api/global/delayed_quotes/options/{代码}.json`(免 key、无文档、**要带 `Referer`**),见 `fetchers/cboeOptions`;VIX 只靠 Actions 存档(见踩坑) | **仅当天快照,不可回填** |
 | **SEC XBRL** | AI 链公司季报财务(TTM 毛利率/capex/FCF)+ 融资科目(回购 / 股息 / 发股 / SBC / 筹资现金流 → 买方合计净股东回报、净债务及其他融资;tag 链与补 0 规则见 `analytics/secFundamentals` 的 `FIN_CHAINS` / `zeroFill`;每个申报版本的原始数存 `sec_facts_raw`) | **季频** | 零 | 公开 JSON `data.sec.gov`(免 key,**必须带 User-Agent**);submissions 比 filed → 有新申报才拉 companyfacts | 全历史(季频) |
 | **Deribit** | 加密期权链(BTC/ETH) | 日频 | 零 | 公开 REST `deribit.com/api/v2/public`(免 key) | 链快照型;但 **DVOL** 波动率指数有历史 |
 | **BRK(Bitcoin Research Kit)** | BTC ±5% 已实现供应密度原始日值 `BTC_SUPPLY_DENSITY` → 对外发 7 日均线 `btcSupplyDensity`(Glassnode「Realized Supply Density」免费复刻,Murphy 的「供应集中度」)· **链上估值** `mvrv` / `aviv` → `BTC_MVRV` / `BTC_AVIV` → `btcMvrv` / `btcAviv`(现价 ÷ 全市场持仓成本 / ÷ True Market Mean;读时现拉、不入库;面板只画 AVIV(「BTC › 链上」第三格),MVRV 与它日变化相关 0.999、只在 API 照发)。BRK 另有 `true_market_mean` / `realized_price` / `sth_mvrv` / `puell_multiple` / `lth_*` 等约 2.3 万条序列(`/api/series/list?page=N` 列全),未接 | 日频 | 零 | 读它**算好的现成序列** `bitview.space/api/series/supply_density/day1`(免 key,一次请求全段),日期取同 index 的 `/api/series/date/day1`(`day1` 下标 = 日历日,0 = 2009-01-01;2010-08-16 前是 null)。口径实读源码确认:`crates/bitview_urpd/src/density_band.rs` 的 [0.95, 1.05] × 收盘价,URPD 价格档 4 位有效数字。开源 MIT:[bitcoinresearchkit/mono](https://github.com/bitcoinresearchkit/mono),个人维护无 SLA(OpenSats 资助到 2027-06);**数据来自它自建的全节点 + 自研链上价格预言机**(2015 前用写死的交易所收盘价)。⚠️ **别回到自算 URPD**:2026-10-30 v0.13.0 删了 `/api/urpd/{cohort}/dates`、URPD 改列式(`buckets: {price, supply, …}`),旧实现当天就断;BRK 1.0 前约 1~2 个月一次破坏性小版本,每版 API 变动 / 序列改名列在 `bitview.space/changes/`。⚠️ 当天 UTC 那点是盘中值:读时整段重拉,次日自然变收盘值。⚠️ 别用 BGeometrics 的 URPD JSON:只有当天快照、$256 粗档、缺 ~250 万币 | 2012 起全历史(读时一次拉全,见 `live/market`)。2026-10 对账:与以前 log2000 自算值 2017 起逐日中位差 ~0.015pp(2012–13 早年价格源不同,差到数 pp);7 日均线与 Murphy 图逐段吻合,读数偏高 ~0.2–0.3pp |
 | **Computable(CGI)** | GPU 算力租赁价指数 `CGI_{H100,H200,B200,B300}`(USD/GPU/小时) | 源 15 分钟 → 我们按 UTC 日聚合 | 零 | 公开 REST `api.getcomputable.com/v1/index/{sku}/history`(免 key,匿名只读)。**采集器与算法开源:[getcomputable/gpu-index](https://github.com/getcomputable/gpu-index)**(Apache-2.0)—— 面板成员、换代生效时间、口径争议全在 CHANGELOG/METHODOLOGY 里,查口径去仓库不要猜。⚠️ `/v1/methodology` 自称窗口 90 天 / 粒度 15 分钟,**两个都不实**(见下) | **滚动窗口,不可回填更早**;2026-09-18 实测 H100/H200 26 天、B200 33 天、B300 39 天 |
 
-**关键差异**:**两个期权源(moomoo + Deribit)的链都是快照型**——25Δ 序列只能从今往后每个
+**关键差异**:**两个期权源(CBOE 延迟期权链 + Deribit)的链都是快照型**——25Δ 序列只能从今往后每个
 交易日攒一个点,拿不到历史(25Δ 行权价每天滚动,固定合约的历史 IV 无法重建该序列)。
-其余源都能回填全历史;Deribit 的 **DVOL**(加密版 VIX)是个例外,带历史可回填。CBOE 延迟期权链(并行试跑中)同样是快照型;
+其余源都能回填全历史;Deribit 的 **DVOL**(加密版 VIX)是个例外,带历史可回填。
 SPY 的 25Δ 改走 CBOE VIX 分解后**可以回填**(2022-09 起,见取数总览)。
 
 ### 依赖档位(选源时的主要成本项)
@@ -92,76 +92,43 @@ SPY 的 25Δ 改走 CBOE VIX 分解后**可以回填**(2022-09 起,见取数总�
 
 ## 数据源踩坑(大多是试出来的,文档里没有——改之前先读)
 
-### moomoo OpenAPI(期权)
+### CBOE 延迟期权链(期权主源,2026-11-30 起)
 
-- **代码格式**:个股/ETF 用普通代码 `SPY`;**美股指数用双点** `.VIX` / `.SPX`
-  (market.plate.code,板块段留空)。`US.VIX` / `VIX` → 报 `未知股票`。
-  moomoo 的 skill SKILL.md **没写指数格式**,只列了单点的股票/ETF。
-- **指数没有现货报价**:对 `.VIX` 做 GetSecuritySnapshot → `暂不支持美股指数`。
-  所以指数的 `underlyingPrice` 存 null。不影响 25Δ —— `select25Delta` 只用每个合约的
-  delta,不用现货。VIX 期权**合约本身**的 snapshot 照常返回全套 greeks。
-- **"未知/不支持" ≠ 数据不存在**:报错措辞的差异是线索(`未知股票` → `暂不支持指数`
-  说明格式越来越对)。穷举代码格式 + 用 Option Screener(`get_option_screen --markets US_INDEX`)
-  验证数据到底存不存在,**别凭一两次失败就下"做不到"的结论**。(VIX 就这么被误判过一次。)
-- **两个端口别搞混**:`33333` = WebSocket(我们 TS 用的 `moomoo-api` npm 包);
-  `11111` = 原生 TCP(Python SDK / moomoo 官方 skill 用的)。
-- **IV 是百分数**:moomoo 返回 `19.296` 表示 19.296%,入库前 ÷100 归一化成小数。
-- ⚠️ **VIX 期权的 IV 不可用**(2026-11 查实,Codex 独立复核同结论):moomoo 以 **VIX 现货**为标的算 IV(正确口径是同到期 VX 远期 + Black-76,
-  CBOE 即如此),远期偏离现货时 put IV 严重偏低(10-15:行权价 18 的 put moomoo 20.6%、按远期 77.5%);且 daily 触发点大多落在
-  VIX 期权夜盘,101 天里只有 15 天 25Δ 附近有正常报价。→ VIX 的 25Δ 改用 CBOE(见下条),moomoo 的 `.VIX` 历史切换那天**改名 `.VIX@moomoo` 隐藏、不删**(2026-11-21 用户定;
-  连走势也不可用:11-13~19 五天 skew 在 −64 ~ +67 间跳、CBOE 稳在 −53 ~ −63,不能当 CBOE 断了时的备用),见 `docs/options-cboe-switch.md` 第 5 步。
-- ⚠️ **不计分红**:TLT(年化约 4~5%,每月除息)call IV 偏低约 1pp、put 偏高约 1.3pp,skew 被系统性高估约 2pp。
-  历史已按「期限内实际除息」用美式二叉树重算(`jobs/repairMoomooOptions`,source 标 `moomoo-recalc`,2026-11-14 已改 99 天)。
-  ⚠️ 切换前 moomoo 每天新写的 TLT 仍没计分红(图上差约 2pp 的台阶),切换那天的 `repairMoomooOptions --write` 会一并重算。
-- **CBOE 延迟期权链在并行试跑**(daily `options_cboe` 分组,落库键带 `@cboe` 后缀、不上图;`fetchers/cboeOptions`):
-  `cdn-api.cboe.com/api/global/delayed_quotes/options/{代码}.json`(免 key、无文档,指数前加 `_`),一个文件 = 全部到期日、
-  带 IV / 希腊值 / OI / 全市场最优买卖价,6 个标的一轮约 5 秒、不用 OpenD。交易日取 QQQ 那份最后一笔成交的日期(原用 SPY,SPY 停抓后换)。
-  与 moomoo 逐合约对比:不分红 ETF IV 差 ≤ 0.2pp、OI 全同。
-  ⚠️ **VIX 周度(根代码 `VIXW`)的 IV / delta 不能用**:没有同到期 VX 期货,CBOE 按错的远期算(2026-11-20 VIX 收 35.89 倒挂时,12-23 周度按平价反推远期 25.6,CBOE 却把 27 的 put 算成 Δ−0.25、IV 222%,skew 读成 +112;同日 12-16 月度与 VX 期货一致)→ VIX 第一档只挑月度、不卡 ±10 天窗口,链里也剔掉 VIXW(`fetchers/cboeOptions`)。
-  ⚠️ **daily 触发点全落在 VIX 期权夜盘**:夜里这个文件的 VIX 报价 / IV 跟着夜盘走(最后成交仍停在 16:15 前,别拿成交时间判)。
+- **接口**:`cdn-api.cboe.com/api/global/delayed_quotes/options/{代码}.json`(免 key、无文档,指数前加 `_`,库里的键仍是 moomoo 时代的 `.VIX`),
+  一个文件 = 全部到期日、带 IV / 希腊值 / OI / 全市场最优买卖价,6 个标的一轮约 5 秒(daily `options` 分组,`fetchers/cboeOptions`)。
+  交易日取 QQQ 那份最后一笔成交的日期,取不到整轮失败(`strictTradingDate`,不回退本地推算)。
+- ⚠️ **要带 `Referer: https://www.cboe.com/`**:2026-11-19 起 Cloudflare 拦不带的请求(403)。这是对方有意设的门槛,随时可能加码;
+  加码拦死就只能换回 moomoo(代码从 git 历史恢复,约 1 小时,中间漏的天补不回;用户 2026-11-21 接受)。
+- ⚠️ **VIX 周度(根代码 `VIXW`)的 IV / delta 不能用**:没有同到期 VX 期货,CBOE 按错的远期算(2026-11-20 VIX 收 35.89 倒挂时,12-23 周度按平价反推远期 25.6,CBOE 却把 27 的 put 算成 Δ−0.25、IV 222%,skew 读成 +112;同日 12-16 月度与 VX 期货一致)→ VIX 第一档只挑月度、不卡 ±10 天窗口,链里也剔掉 VIXW(`fetchers/cboeOptions`)。
+- ⚠️ **daily 触发点全落在 VIX 期权夜盘**:夜里这个文件的 VIX 报价 / IV 跟着夜盘走(最后成交仍停在 16:15 前,别拿成交时间判)。
   所以另有 **GitHub Actions 存档**(私有仓库 `RThong/market-snapshots`,`fetch.sh` 收盘后、夜盘前定时(⚠️ GitHub 自带定时在该仓库不触发或晚约 5 小时、已删,实际靠 cron-job.org 调 `workflow_dispatch`,token 2027-11-17 到期,见其 README「触发」)抓 7 个标的的链(其中 SPY 2026-11-20 起不再写库) + ICE CDS / CDX + MOVE(Yahoo chart 原文)+ WSJ 市场日志 + Deribit BTC 期权链(周末只抓它),
   数据在 **`data` 分支**、每轮压成无历史提交强推、只留 14 天;`main` 只放脚本、只由人推):
-  本机 `options_cboe` / `ice_cds` / `move` / `breadth` / `options_crypto` 先 `git fetch` 只拉 `data` 分支、浅克隆到 `data/market-snapshots/`(gitignored,里面没有脚本;改 `fetch.sh` 另克隆 `main`)
+  本机 `options` / `ice_cds` / `move` / `breadth` / `options_crypto` 先 `git fetch` 只拉 `data` 分支、浅克隆到 `data/market-snapshots/`(gitignored,里面没有脚本;改 `fetch.sh` 另克隆 `main`)
   再写库(`fetchers/snapshotArchive` + `jobs/cboeArchive` / `deribitArchive`,ICE / MOVE / WSJ 市场日志在各自 job 里),已覆盖的「标的 | 交易日」本机不再抓(**WSJ 例外**:`breadth` 组每轮照样自己抓,存档只补库里没有的日子,本机值优先 —— 存档在收盘后头几个小时抓,值还没定型);拉不到存档就照旧自己抓 —— **VIX 例外**:本机实抓前过 `jobs/cboeArchive` 的 `guardVixNightSession`,
   不在收盘后、夜盘前(`archiveUsable` 窗口)就不抓、记失败(整组 partial,存档写好的标的算成功),本机触发点都在窗口外,所以 VIX 实际只靠存档。
   也补本机关机 / 没网那几天(14 天内)。
-  ⏸ **切主源暂停**:2026-11-19 起这个接口被 Cloudflare 拦(不带 `Referer` 一律 403);**11-21 起本机(`fetchers/cboeOptions`)与存档 `fetch.sh` 都带 `Referer: https://www.cboe.com/`,试跑恢复**。已定要切主源(2026-11-21 定),最早约 11-27 验收通过后切,见 `docs/options-cboe-switch.md` 开头。原待办:验收并切成主源,按该文档逐步做
-  (验收脚本 `bun run src/server/jobs/compareOptionsSources.ts`:VIX 看库里那天的行 `fetched_at` 是否落在 `archiveUsable` 窗口;USO / IBIT 有固定方向口径差,线放到 0.8)。
-- **put delta 为负、call delta 为正**(已用真实链核实)。25Δ 选取依赖这个符号约定。
-- **链/快照字段路径**(靠 debug dump 试出来的,非直觉):
-  - 静态链:`o.call.basic.security.code`、`o.call.optionExData.strikePrice`
-  - 快照:greeks/IV/OI 在 `optionExData`,行情(bid/ask/curPrice/volume)在 `basic`
+- **put delta 为负、call delta 为正**。25Δ 选取依赖这个符号约定;没报价的合约 iv / delta 填 0(约一到两成),`select25Delta` 会剔掉。
 - **第二档到期日**(标的目录 `secondExpiry`:.VIX / TLT / GLD / USO / IBIT):第一档(~30 天,进 25Δ 表)之外,
   另存**第一个 DTE ≥60 的标准月度**原始链(`option_chain_raw`,25Δ 表不变)。不按「最接近 N 天」挑:常挑中周度
-  (实测 GLD 11/13 周度 25Δ call OI 13,12/18 月度 13800)。月度日由 `shared/calc/monthlyExpiry` 推算再按日查,
-  因为月度间隔可达 35 天、而单次链查询跨度 ≤30 天;ETF = 第三个周五,**VIX = 次月第三个周五 −30 天的周三**
-  (= VX 结算日,对 2018 起 114 份 VX 到期日:108 份吻合,6 份假日提前一天 → 查询窗口带上前一天)。
-  第二档复用第一档的现货;失败记进 failures → 整组 partial → daily 守卫当天重跑(快照型,漏一天补不回)。6 标的一轮约 40 秒(链 11 次、受 3.2s 闸门约束;SPY 2026-11-20 起不抓)。
-- **请求可能永不返回**:qot 会话悬空时 SDK 的 promise 不 settle(2026-10-17 一个脚本挂了 5.5 小时)。
-  `withConnection` 用 Proxy 给 ws 上所有大写开头的请求方法套 `REQUEST_TIMEOUT_MS`(25s)截止,
-  超时 reject → finally 断开;直接调 SDK 请求时别绕过 `withConnection`。
-- **WebSocket 必须 `ws.websock?.close()`**,光 `ws.stop()` 不够——底层 socket 的重连定时器
-  会让事件循环一直活着,daily CLI 永远退不出去。
-- **option chain 的 start~end 跨度 ≤ 30 天**,超了报 ret=-1。
-- **OpenD 必须本机在跑**:不能放 VPS(moomoo 把远程 IP 登录判为风险)。所以期权数据只在
-  你的 Mac + OpenD 开着时才更新;OpenD 没开,options 这组 job 失败,其它组不受影响。
-- **headless OpenD(免 GUI)**:macOS 二进制在 `OpenD.app/Contents/MacOS/OpenD`,CLI 参数
-  `-login_account -login_pwd_md5 -lang -log_level=no -console=0 -no_monitor=1`(`-no_monitor=1`
-  关守护进程,否则杀掉后会被重新拉起)。websocket 端口/key 可留在 OpenD.xml。**新设备首次登录
-  要手机验证码,headless 给不了 → 先 GUI 登一次注册本机**。一条龙脚本见 `scripts/daily-with-opend.sh`
-  (起 OpenD → 等端口就绪 → 跑 job → 收尾),命令配在 `.env` 的 `OPEND_CMD`。
-- **`moomoo-api` npm 包没有类型声明**,import 处需要 `@ts-expect-error`。
-- **扩标的时的限制**:GetOptionChain 限频 **每 30 秒 10 次**(单次查询的到期日跨度 ≤30 天,
-  是窗口宽度、不妨碍查 90 天后的到期日);GetSecuritySnapshot 每 30 秒 60 次、每次最多 **400 个代码**
-  (`SNAPSHOT_BATCH=400` 已压线)。`moomooOptions` 用进程级 `rateGate` 排开(链 3.2s / 快照 0.55s 间隔,
-  重试也过同一个闸门)。当前 `fetchChain` **每个标的开一条 WebSocket**——
-  两三个标的无所谓,但 moomoo 文档警告反复 connect/close 会变慢/超时,**扩到很多
-  标的时应改成复用一条连接**(把 `withConnection` 抽出来包住整轮抓取,而非每标的一次)。
+  (实测 GLD 11/13 周度 25Δ call OI 13,12/18 月度 13800)。月度日由 `shared/calc/monthlyExpiry` 推算;
+  ETF = 第三个周五,**VIX = 次月第三个周五 −30 天的周三**(= VX 结算日,对 2018 起 114 份 VX 到期日:108 份吻合,6 份假日提前一天)。
+  第二档复用第一档的现货;失败记进 failures → 整组 partial → daily 守卫当天重跑(快照型,漏一天补不回)。
+
+### moomoo(已下线,2026-11-30)
+
+期权链 2026-06 ~ 11-27 走 moomoo OpenAPI(本机 OpenD + `moomoo-api`),之后换成上面的 CBOE;代码、OpenD 启动脚本、依赖已删,要恢复从 git 历史找。
+库里的 moomoo 历史(`source` = `moomoo` / `moomoo-recalc`)保留,读历史时记住两个口径问题:
+- ⚠️ **VIX 的 IV 不可用**:moomoo 以 **VIX 现货**为标的算 IV(正确口径是同到期 VX 远期 + Black-76),且 daily 触发点大多落在夜盘
+  (101 天里只有 15 天 25Δ 附近有正常报价)→ 整段改名 `.VIX@moomoo` 隐藏、不上图、不删(连走势也不可用,不能当 CBOE 断了时的备用);
+  `.VIX` 从 2026-11-13 起全是 CBOE。
+- ⚠️ **不计分红**:TLT(每月除息,12 月中旬另有一次)skew 高估约 2pp → 历史已按期限内实际除息用美式二叉树重算(`source = 'moomoo-recalc'`)。
+  QQQ 第一档跨季度除息的那几周 skew 偏高约 0.8pp,**没修**(用户 2026-11-27 定);USO / IBIT 与 CBOE 有约 0.5pp 的固定口径差,切换那天有台阶、旧历史不平移。
+- 过程与验收数据见 `docs/options-cboe-switch.md`。
 
 ### Deribit(加密期权 BTC/ETH)
 
 - **免 key 公开 REST**:`deribit.com/api/v2/public/{method}`,响应包 `{result}` 或 `{error}`。
-  实现了跟 moomoo 同一个 `OptionsChainClient` 接口,所以 `select25Delta` + 入库全复用。
+  实现了跟 CBOE 同一个 `OptionsChainClient` 接口,所以 `select25Delta` + 入库全复用。
 - **整条链一次拿:`get_book_summary_by_currency`**(2026-11-21 起):全部期权的 mark_iv / 同到期远期价(`underlying_price`)/ 买卖价 / OI,
   但**没有 greeks** → delta 用 Black-76 自算(`analytics/optionPricing` 的 `black76Delta`,远期 delta 不贴现;
   对 ticker 给的 greeks.delta 实测最大差 0.003、25Δ 附近差 ≤0.0003,选中的合约相同)。gamma / vega 等存 null。
@@ -297,9 +264,7 @@ SPY 的 25Δ 改走 CBOE VIX 分解后**可以回填**(2022-09 起,见取数总�
   升级前先跑 `bun test biome-plugins`。`@base-ui/react` —— shadcn 模板跟着
   Base UI 版本写,自动升级可能悄悄弄坏组件样式(1.9 就和模板的 `data-vertical` 对不上),升级要手动做并在浏览器里过一遍组件;
   `fancy-canvas` —— 必须和 `lightweight-charts` 依赖的版本完全一致(升 lightweight-charts 时一起核对),否则装出两份、类型对不上。
-- **`bun audit` 剩下的只有 `moomoo-api › protobufjs@6`**(1 critical + 若干 high):修复在 7.x,moomoo-api 锁 `^6.8.8`,
-  跨主版本强改可能弄坏期权解析、且本机没 OpenD 验证不了 → **不修**;风险低(只解析 moomoo 自己的固定协议、只连本机 OpenD)。
-  等 moomoo-api 升 protobufjs。yahoo-finance2 自带的 MCP SDK 链(express / qs / body-parser 等)上的漏洞,修复版都在上游声明的
+- **`bun audit`**:yahoo-finance2 自带的 MCP SDK 链(express / qs / body-parser 等)上的漏洞,修复版都在上游声明的
   范围内,lock 已刷到修复版,不需要 `overrides`;再报出来就 `bun update <直接依赖>` 刷 lock,别加全局 overrides(它会悄悄压住
   以后其它依赖要的别的主版本)。
-- 秘密只在 `.env`(gitignored):`FRED_API_KEY`、`EIA_API_KEY`、`ESTAT_APP_ID`、`MOOMOO_WS_*`、`SEC_USER_AGENT`(SEC 要求真实联系方式)、`DART_API_KEY`、`TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID`(报警推送,`server/notify/telegram`;daily 搬到 Actions 时也要加进 Secrets);定时任务用到的 FRED / SEC / DART 三个另配在 `market-snapshots` 的 Actions Secrets。
+- 秘密只在 `.env`(gitignored):`FRED_API_KEY`、`EIA_API_KEY`、`ESTAT_APP_ID`、`SEC_USER_AGENT`(SEC 要求真实联系方式)、`DART_API_KEY`、`TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID`(报警推送,`server/notify/telegram`;daily 搬到 Actions 时也要加进 Secrets);定时任务用到的 FRED / SEC / DART 三个另配在 `market-snapshots` 的 Actions Secrets。

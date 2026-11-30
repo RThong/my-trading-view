@@ -200,7 +200,7 @@ describe('runOptionsSnapshot', () => {
 
     const { rows: written } = await runOptionsSnapshot({
       db,
-      source: 'moomoo',
+      source: 'cboe',
       underlyings: ['SPY'],
       client: mock,
     });
@@ -209,14 +209,14 @@ describe('runOptionsSnapshot', () => {
 
     const spyRows = getOptions25Delta(db, 'SPY', 7);
     expect(spyRows).toHaveLength(1);
-    expect(spyRows[0].source).toBe('moomoo');
+    expect(spyRows[0].source).toBe('cboe');
 
     // 归档表 option_chain_raw 也要带上同一 source(无 getter,直接查)。
     const raw = db.query(`SELECT source FROM option_chain_raw WHERE underlying = 'SPY'`).all() as Array<{
       source: string;
     }>;
     expect(raw).toHaveLength(1);
-    expect(raw[0].source).toBe('moomoo');
+    expect(raw[0].source).toBe('cboe');
   });
 
   test('用 client 的权威交易日打戳(getTradingDate)', async () => {
@@ -224,21 +224,8 @@ describe('runOptionsSnapshot', () => {
       fetchChain: async () => SAMPLE_CHAIN,
       getTradingDate: async () => '2026-06-18', // 权威日历(假期已扣)
     };
-    await runOptionsSnapshot({ db, source: 'moomoo', underlyings: ['SPY'], client: mock });
+    await runOptionsSnapshot({ db, source: 'cboe', underlyings: ['SPY'], client: mock });
     expect(getOptions25Delta(db, 'SPY', 3650)[0].snapshotDate).toBe('2026-06-18');
-  });
-
-  test('storeKey:并行试跑的源落库键带后缀,不覆盖主源同一天的行', async () => {
-    const mock: OptionsChainClient = { fetchChain: async () => SAMPLE_CHAIN, getTradingDate: async () => '2026-11-13' };
-    await runOptionsSnapshot({ db, source: 'moomoo', underlyings: ['SPY'], client: mock });
-    await runOptionsSnapshot({ db, source: 'cboe', underlyings: ['SPY'], client: mock, storeKey: (u) => `${u}@cboe` });
-
-    expect(getOptions25Delta(db, 'SPY', 3650).map((r) => r.source)).toEqual(['moomoo']);
-    expect(getOptions25Delta(db, 'SPY@cboe', 3650).map((r) => r.source)).toEqual(['cboe']);
-    const raw = db.query(`SELECT underlying FROM option_chain_raw ORDER BY underlying`).all() as {
-      underlying: string;
-    }[];
-    expect(raw.map((r) => r.underlying)).toEqual(['SPY', 'SPY@cboe']);
   });
 
   test('strictTradingDate:取不到交易日就整轮失败、不写库(不回退本地推算)', async () => {
@@ -284,7 +271,7 @@ describe('runOptionsSnapshot', () => {
 
     const { rows, failures } = await runOptionsSnapshot({
       db,
-      source: 'moomoo',
+      source: 'cboe',
       underlyings: ['SPY', '.VIX'],
       client: mock,
     });
@@ -305,7 +292,7 @@ describe('runOptionsSnapshot', () => {
       }),
     };
 
-    const { rows, failures } = await runOptionsSnapshot({ db, source: 'moomoo', underlyings: ['.VIX'], client: mock });
+    const { rows, failures } = await runOptionsSnapshot({ db, source: 'cboe', underlyings: ['.VIX'], client: mock });
 
     expect(rows).toHaveLength(0);
     expect(failures[0]).toContain('.VIX');

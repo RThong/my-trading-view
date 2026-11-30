@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS schema_version (
     applied_at    TEXT    NOT NULL
 );
 
--- source:数据来源(moomoo / deribit)。普通列,作 provenance(记录实际跑的 fetcher),
+-- source:数据来源(cboe / deribit;2026-11-30 前的历史行有 moomoo)。普通列,作 provenance(记录实际跑的 fetcher),
 -- 不进主键——今天一标的=一源,(underlying, snapshot_date) 已唯一。真要同标的多源
 -- 交叉验证时,届时再做一次「source 进主键」的重建迁移。
 CREATE TABLE IF NOT EXISTS option_snapshot_25delta (

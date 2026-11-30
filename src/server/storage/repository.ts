@@ -7,7 +7,7 @@ type NamedParams = Record<string, string | bigint | NodeJS.TypedArray | number |
 
 export type Options25DeltaRow = {
   underlying: string;
-  source: string; // 'moomoo' | 'deribit'(provenance,不进主键)
+  source: string; // 'cboe' | 'deribit'(历史行还有 'moomoo' / 'moomoo-recalc';provenance,不进主键)
   snapshotDate: string;
   callIv: number;
   putIv: number;
@@ -187,7 +187,7 @@ export function getOptions25Delta(db: Database, underlying: string, days: number
 
 export type OptionChainRawRow = {
   underlying: string;
-  source: string; // 'moomoo' | 'deribit'
+  source: string; // 'cboe' | 'deribit'(历史行还有 'moomoo')
   snapshotDate: string;
   expiry: string;
   underlyingPrice: number | null;

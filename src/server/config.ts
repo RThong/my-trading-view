@@ -33,8 +33,8 @@ export const SEASONAL_BASELINE_YEARS = 5;
 // ⚠️ 改这个数要连带改对外序列名(`refUtilZ5y` / `distStocksZ5y` … 把 5 写进了名字),否则名字会说谎。
 
 // 期权 / 价格标的白名单均由标的目录(src/shared/marketCatalog)派生,改一处即全局生效。
-// moomoo:个股/ETF 用普通代码(SPY);指数用双点格式(.VIX)—— 指数无现货报价,underlying_price 存 null。
+// cboe:个股/ETF 用普通代码(SPY);指数沿用 moomoo 时代的双点格式(.VIX,库里的键),fetcher 换成 CBOE 的 `_VIX`。
 // deribit:加密标的(BTC)。none:仅价格序列(XLP=必需消费 ETF,攻防指标的防御腿)。
-export const OPTIONS_UNDERLYINGS = optionUnderlyings('moomoo');
+export const OPTIONS_UNDERLYINGS = optionUnderlyings('cboe');
 export const DERIBIT_UNDERLYINGS = optionUnderlyings('deribit');
 export const ALL_OPTION_UNDERLYINGS = [...OPTIONS_UNDERLYINGS, ...DERIBIT_UNDERLYINGS];

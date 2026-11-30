@@ -28,7 +28,6 @@ export async function ingestArchivedOptions(
   db: Database,
   runs: ArchiveRun[],
   underlyings: string[],
-  storeKey: (u: string) => string,
 ): Promise<Set<string>> {
   const covered = new Set<string>();
 
@@ -46,9 +45,7 @@ export async function ingestArchivedOptions(
       .filter((u) => run.names.has(cboeSymbol(u)))
       .flatMap((u) => {
         const date = lastTradeDay(JSON.parse(readArchived(run, cboeSymbol(u))).data);
-        return date && archiveUsable(date, run.fetchedAt) && !covered.has(`${storeKey(u)}|${date}`)
-          ? [{ u, date }]
-          : [];
+        return date && archiveUsable(date, run.fetchedAt) && !covered.has(`${u}|${date}`) ? [{ u, date }] : [];
       });
     const client = createCboeOptionsClient({
       // 不联网:URL 末段就是存档文件名(SPY.json → SPY)
@@ -64,7 +61,6 @@ export async function ingestArchivedOptions(
         source: 'cboe',
         underlyings: ds.map((d) => d.u),
         client: { ...client, getTradingDate: async () => date },
-        storeKey,
         strictTradingDate: true,
         fetchedAt: run.fetchedAt,
       });

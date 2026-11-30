@@ -56,20 +56,16 @@ describe('daily job (options-only)', () => {
   });
 
   test('writes options rows and records the options job success', async () => {
-    const client: OptionsChainClient = { fetchChain: async () => CHAIN };
+    const client: OptionsChainClient = { fetchChain: async () => CHAIN, getTradingDate: async () => '2026-11-27' };
     await runDailyJob({ db, optionsUnderlyings: ['SPY'], optionsClient: client });
 
     expect(getOptions25Delta(db, 'SPY', 36500)).toHaveLength(1);
     expect(getJobHealth(db).find((h) => h.name === 'options')?.status).toBe('success');
   });
 
-  test('partial: one underlying fails, the other still lands', async () => {
-    const client: OptionsChainClient = {
-      fetchChain: async (s) => {
-        if (s === '.VIX') throw new Error('暂不支持美股指数');
-        return CHAIN;
-      },
-    };
+  test('partial: VIX 不在收盘后、夜盘前被闸门拦下,其余标的照常落库', async () => {
+    // 交易日给成很久以前:现在必然不在它的 archiveUsable 窗口里
+    const client: OptionsChainClient = { fetchChain: async () => CHAIN, getTradingDate: async () => '2020-01-02' };
     await runDailyJob({ db, optionsUnderlyings: ['SPY', '.VIX'], optionsClient: client });
 
     expect(getOptions25Delta(db, 'SPY', 36500)).toHaveLength(1);

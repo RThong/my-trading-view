@@ -5,15 +5,15 @@ import type { OptionChainSnapshot, OptionContract, OptionsChainClient } from './
 
 // CBOE 网页「延迟报价」背后的期权链 JSON(无文档、免 key)。一个文件 = 该标的全部到期日的全部合约,
 // 带 IV(小数)/ 希腊值 / OI / 全市场最优买卖价。2026-11 实测覆盖所有美国上市期权(个股 / ETF / 指数,指数前加 `_`)。
-// 与 moomoo 逐合约对比(2026-11-13):不分红的 ETF IV 差 ≤ 0.2pp、OI 全同;TLT 差约 1pp —— CBOE 计入分红、moomoo 不计;
-// VIX 差 4~7pp —— moomoo 以 VIX 现货(而非同到期远期)算 IV,且约八成快照抓在夜盘(报价空或极宽);
+// 2026-11-30 起是期权主源(替换 moomoo)。并行试跑时与 moomoo 逐合约对比(2026-11-13):不分红的 ETF IV 差 ≤ 0.2pp、OI 全同;
+// TLT / QQQ 有差 —— CBOE 计入分红、moomoo 不计;VIX 差 4~7pp —— moomoo 以 VIX 现货(而非同到期远期)算 IV。
 // CBOE 按中间价 + 同到期远期(Black-76),同日用中间价反解可复现到 1pp 内。
-// 只有当天快照,盘中 15 分钟延迟。⚠️ 待验证:daily 首个触发点(冬令 JST 11:00 = 美东 21:00)已在 VIX 期权夜盘时段,
-// 工作日夜里文件里的 VIX 是否仍是常规时段收盘报价,并行试跑时核对(看 last_trade_time 与价差)。周末样本是收盘值。
+// 只有当天快照,盘中 15 分钟延迟。⚠️ 工作日夜里文件里的 VIX 报价 / IV 跟着夜盘走(最后成交仍停在收盘前,拦不住),
+// 所以 VIX 只收收盘后、夜盘前抓的(Actions 存档 + jobs/cboeArchive 的 guardVixNightSession)。周末样本是收盘值。
 const URL_BASE = 'https://cdn-api.cboe.com/api/global/delayed_quotes/options/';
 const UA = 'Mozilla/5.0 (compatible; my-trading-view/0.1)';
 const DAY_MS = 86_400_000;
-// 约 30 天那档:目标 DTE ±10 天内取最近的到期日(同 moomoo,见 moomooOptions.fetchChain)
+// 约 30 天那档:目标 DTE ±10 天内取最近的到期日(沿用 moomoo 时代的选法)
 const EXPIRY_WINDOW_DAYS = 10;
 
 type CboeOption = {
@@ -56,7 +56,7 @@ export function parseCboeChain(data: CboeChain): Parsed[] {
     const expiry = `20${m[2].slice(0, 2)}-${m[2].slice(2, 4)}-${m[2].slice(4)}`;
     const type = m[3] as 'C' | 'P';
     const strike = Number(m[4]) / 1000;
-    // CBOE 对没有报价的合约把 iv / delta 填 0(约一到两成,多是深度价外),与 moomoo 同,select25Delta 会剔掉
+    // CBOE 对没有报价的合约把 iv / delta 填 0(约一到两成,多是深度价外),select25Delta 会剔掉
     return [
       {
         expiry,
@@ -151,7 +151,7 @@ export function createCboeOptionsClient(
       const data = await load(symbol);
       const today = now().toISOString().slice(0, 10);
       const target = now().getTime() + targetDte * DAY_MS;
-      // 窗口按日历日期框(同 moomoo:begin / end 是日期,两端都含),再按时刻取最近的那个
+      // 窗口按日历日期框(begin / end 是日期,两端都含),再按时刻取最近的那个
       const begin = isoDay(now().getTime() + (targetDte - EXPIRY_WINDOW_DAYS) * DAY_MS);
       const end = isoDay(now().getTime() + (targetDte + EXPIRY_WINDOW_DAYS) * DAY_MS);
       // VIX 只挑月度(根代码 VIX,不要周度 VIXW),且不卡 ±10 天窗口(月度间隔可达 35 天,窗口里可能一个都没有)。
@@ -176,7 +176,7 @@ export function createCboeOptionsClient(
       return snapshotOf(symbol, data, best);
     },
 
-    // 第二档:同 moomoo 的选法(见 moomooOptions.fetchMonthlyChain),一次文件就有全部到期日,不用另查
+    // 第二档:第一个 DTE ≥60 的标准月度(见 AGENTS.md「第二档到期日」),一次文件就有全部到期日,不用另查
     async fetchMonthlyChain(symbol, minDte) {
       const data = await load(symbol);
       const kind = symbol === '.VIX' ? 'vix' : 'equity';

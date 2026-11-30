@@ -1,4 +1,4 @@
-// 期权链抓取器(moomoo / CBOE / Deribit)共同实现的接口与数据形状;消费方是 jobs/ 下的期权快照流程(optionsSnapshot / daily 及一次性修复、对比脚本)。
+// 期权链抓取器(CBOE / Deribit)共同实现的接口与数据形状;消费方是 jobs/ 下的期权快照流程(optionsSnapshot / daily / cboeArchive 重放存档)。
 
 export type OptionContract = {
   contractSymbol: string;
@@ -12,8 +12,8 @@ export type OptionContract = {
   openInterest: number | null;
   inTheMoney: boolean;
   lastTradeDate: string | null; // ISO 日期时间,长期无成交的行权价可能为 null
-  // 希腊字母 —— 数据源提供时才有(moomoo)。归档表全部保留:moomoo 是快照型、
-  // 免费档拿不到历史,今天不存的字段以后补不回来(vanna/charm 等高阶分析需要)。
+  // 希腊字母 —— 数据源提供时才有(CBOE 全套;Deribit 只有自算的 delta)。归档表全部保留:期权链是快照型、
+  // 拿不到历史,今天不存的字段以后补不回来(vanna/charm 等高阶分析需要)。
   delta?: number | null;
   gamma?: number | null;
   vega?: number | null;
@@ -32,7 +32,7 @@ export type OptionChainSnapshot = {
 /** 抓取器满足的最小 client 接口。 */
 export type OptionsChainClient = {
   fetchChain(symbol: string, targetDte: number): Promise<OptionChainSnapshot>;
-  /** 权威「最近已收盘交易日」,给快照打戳用。moomoo 实现(Qot_RequestTradeDate);
+  /** 权威「最近已收盘交易日」,给快照打戳用。CBOE 实现(取文件里最后成交的日期);
    *  不实现(如 Deribit)或返回 null 时,上层回退 lastClosedTradingDate。 */
   getTradingDate?(): Promise<string | null>;
   /** 第二档:第一个 DTE ≥ minDte 的标准月度到期(见 shared/calc/monthlyExpiry);spot 复用第一档拿到的现货。

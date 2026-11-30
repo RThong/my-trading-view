@@ -4,7 +4,7 @@ A personal, local-only markets dashboard, organized as **vertical perspectives**
 (a left rail) × horizontal sub-tabs:
 
 - **期权 (Options)** — daily 25Δ IV + skew snapshot of QQQ / VIX / TLT / GLD / USO / IBIT
-  (via moomoo OpenD; a CBOE delayed-quote chain runs in parallel ahead of a planned switch) and BTC
+  (via CBOE's delayed-quote option chains; VIX is taken from a post-close GitHub Actions snapshot) and BTC
   (via Deribit), stored in SQLite. SPY uses Cboe's SPX 30-day constant-maturity 25Δ instead (history from 2022-09). Underlyings with a free volatility index (SPY/QQQ/GLD/USO/TLT/IBIT/SMH/BTC)
   also get implied-vs-realized + VRP panes; SMH (semiconductors) has VRP only — its option wings are too
   wide-quoted for a meaningful 25Δ skew.
@@ -28,7 +28,7 @@ well (25Δ skew, a composite regime read, yield/OIS/JGB curves) in one local pag
 - **Frontend:** React 19 + Vite + Tailwind CSS v4 + [Lightweight Charts](https://github.com/tradingview/lightweight-charts) v5
 - **Tooling:** [Biome](https://biomejs.dev) for lint + format (Rust, no `typescript` dep → works with TS7, which typescript-eslint doesn't). `react-hooks/exhaustive-deps` is an **error**.
 - **Data sources:**
-  - moomoo OpenD (local WebSocket) — stock/ETF/index options (options only; spot prices come from Yahoo)
+  - CBOE delayed-quote option chains (no key; needs a `Referer` header) — ETF/index options (options only; spot prices come from Yahoo)
   - [Deribit](https://docs.deribit.com) public REST — crypto options + DVOL
   - CBOE public CSV — VIX/VXN/GVZ/OVX, VIX9D/VIX3M/VIX6M, VVIX, SKEW, DSPX, COR1M/COR3M/VIXEQ, VX1/VX3 futures, RXM (Risk Reversal) + SPX; fetched live per request from each index's first day (percentile alerts still calibrated from 2018)
   - CBOE VIX Decomposition (undocumented API behind the official tool page) — SPX 30-day constant-maturity 25Δ put / call IV, the SPY tab's skew (backfilled from 2022-09)
@@ -66,13 +66,12 @@ cd my-trading-view
 bun install
 
 cp .env.example .env
-$EDITOR .env                    # moomoo OpenD host/port/key + FRED_API_KEY / EIA_API_KEY (both free)
+$EDITOR .env                    # FRED_API_KEY / EIA_API_KEY (both free)
 
 bun run db:migrate              # one-time
 ```
 
-moomoo options require [OpenD](https://www.moomoo.com/download/OpenAPI) running locally
-with WebSocket enabled (default `127.0.0.1:33333`). Deribit needs no key. The regime views
+CBOE option chains and Deribit need no key. The regime views
 need `FRED_API_KEY` and — for the refinery/inventory tab — `EIA_API_KEY` (both free, email
 signup); CBOE/CNN need nothing. See [AGENTS.md](AGENTS.md) for gotchas.
 
@@ -88,13 +87,12 @@ Open <http://localhost:5173>. Ctrl-C kills both. For separate logs: `bun run dev
 ## Collect data
 
 ```bash
-bun run job:daily               # options (moomoo) + VX1/VX3 term + Eris SOFR OIS + ICE CDS + SPX 25Δ + JGBi + other stored groups
-bun run job:crypto              # BTC options (Deribit) + GPU rental index — separate, no OpenD needed
+bun run job:daily               # options (CBOE) + VX1/VX3 term + Eris SOFR OIS + ICE CDS + SPX 25Δ + JGBi + other stored groups
+bun run job:crypto              # BTC options (Deribit) + GPU rental index — separate
 bun run job:sec                 # SEC XBRL fundamentals — quarterly data, weekly cadence; add --force or TICKER... to override
 ```
 
-`job:daily` needs OpenD for the moomoo leg; if it's down that group fails and the others
-still run. Each underlying is independent. **Most regime perspectives fetch live per
+If one group fails the others still run; each underlying is independent. **Most regime perspectives fetch live per
 request** (FRED/Yahoo/CFTC/etc., cached 6h); ETF / BTC spot, the CBOE vol indices, DVOL and BRK
 on-chain series are live too (1h cache, last good copy on failure). Only the stored series — options 25Δ, VX1/VX3,
 Eris SOFR OIS, ICE / DTCC CDS, SPX 25Δ, JGBi, ISM, put/call, SEC fundamentals — are read from the DB by the
@@ -105,9 +103,9 @@ regime / yield-curve endpoints. `job:sec` compares SEC's `filed` dates first, so
 Three hand-managed `launchd` agents (plists in `~/Library/LaunchAgents`, not in git;
 generate/reload them all with `./scripts/gen-cron.sh`):
 
-- `com.mtv.daily` — stocks via OpenD, Tue–Sat at 11/12/20/21/22 local.
-- `com.mtv.crypto` — BTC via Deribit (no OpenD), every day at the same hours.
-- `com.mtv.sec` — SEC XBRL fundamentals, Saturdays only (quarterly data; needs no OpenD).
+- `com.mtv.daily` — stocks (`scripts/daily-run.sh`), Tue–Sat at 11/12/20/21/22 local.
+- `com.mtv.crypto` — BTC via Deribit, every day at the same hours.
+- `com.mtv.sec` — SEC XBRL fundamentals, every day at 13/19 local (quarterly data; a no-op unless there's a new filing).
 
 The two daily agents run 5×/day; the job's "succeed once, then skip" guard stops after the
 first all-green run. Logs in `data/logs/`. After editing a plist, reload with
@@ -126,7 +124,7 @@ src/
 │   ├── swrCache.ts          stale-while-revalidate cache + disk snapshot (regime / yieldCurve routes)
 │   ├── live/                market: read-time fetch of ETF / BTC spot, CBOE vol indices, DVOL, BRK (1h cache + disk snapshot)
 │   ├── routes/              health · options · vrp · regime · series · yahoo · yieldCurve
-│   ├── fetchers/            optionsChain (options client contract) · moomoo · deribit · cboe(Index/Vx) · fred · yahoo · eris · iceCds · jpxJgbVix · mofJgb · cftcCot · capeShiller · cnnFearGreed
+│   ├── fetchers/            optionsChain (options client contract) · cboeOptions · deribit · cboe(Index/Vx) · fred · yahoo · eris · iceCds · jpxJgbVix · mofJgb · cftcCot · capeShiller · cnnFearGreed
 │   ├── analytics/           vrp · termStructure · regime · rateCurves · sec6kText · tradingCalendar (all pure)
 │   ├── storage/             bun:sqlite schema, migrations, repository
 │   └── jobs/                daily orchestrator + optionsSnapshot / vxTermStructure / cryptoDaily / erisSnapshot / iceCdsSnapshot
@@ -168,14 +166,14 @@ IV + skew, plus implied-vs-realized + VRP where a free vol index exists:
 | Tab | Underlying | Source | VRP (implied / realized) |
 |---|---|---|---|
 | SPY | `SPY`  | Cboe VIX Decomposition (SPX 30-day 25Δ) | VIX / SPX |
-| QQQ | `QQQ`  | moomoo OpenD | VXN / NDX |
-| VIX | `.VIX` | moomoo OpenD | — |
-| TLT | `TLT`  | moomoo OpenD | VXTLT / TLT |
-| GLD | `GLD`  | moomoo OpenD | GVZ / GLD |
-| USO | `USO`  | moomoo OpenD | OVX / USO |
+| QQQ | `QQQ`  | CBOE delayed quotes | VXN / NDX |
+| VIX | `.VIX` | CBOE delayed quotes (post-close snapshot) | — |
+| TLT | `TLT`  | CBOE delayed quotes | VXTLT / TLT |
+| GLD | `GLD`  | CBOE delayed quotes | GVZ / GLD |
+| USO | `USO`  | CBOE delayed quotes | OVX / USO |
 | SMH | `SMH`  | — (no chain: 25Δ wings quoted ~40% wide) | VXSMH / SMH, plus VXSMH − VXN (semis decoupling from Nasdaq) |
 | BTC (tab sits under the **BTC** rail, not 期权) | `BTC`  | Deribit | DVOL / BTC |
-| IBIT (also under the **BTC** rail) | `IBIT` | moomoo OpenD | BITVX / IBIT |
+| IBIT (also under the **BTC** rail) | `IBIT` | CBOE delayed quotes | BITVX / IBIT |
 
 ### Indicators
 
@@ -211,7 +209,7 @@ several horizontal tabs:
 | AI | 算力价格 (H100/H200/B200/B300 GPU 租赁价指数) · 买方合计 (AI 链 capex/FCF 判据线 + capex ÷ operating cash flow + net shareholder returns vs net debt financing) · AI CDS (AI 巨头 + Oracle + CoreWeave + SoftBank 单名 CDS，bp；ICE 结算价，之前约 2 年与软银由 DTCC 成交补) · 产业链 (15 家公司财务明细) | Computable / ICE / DTCC / SEC / TWSE |
 | 通胀 Inflation | 通胀预期 (BEI) · 通胀走势 (+ 1Y / 2Y zero-coupon inflation swaps) · 通胀来源 (RBOB YoY 等) | US Treasury (BEI) / FRED / DTCC / Yahoo |
 | 估值 Valuation | Shiller CAPE regime + daily CAPE (from 2006-12, S&P 500 close × monthly CAPE ÷ monthly average price) · excess CAPE yield ECY (100/CAPE − 10Y TIPS real yield, daily, from 2018) | Shiller / Yahoo / US Treasury |
-| BTC | 现货/夏普 (spot candles + Binance spot daily volume + 1Y rolling Sharpe) · 链上 (±5% realized supply density · AVIV = price ÷ True Market Mean) · 期权 · IBIT | Bitstamp / Binance / BRK / Deribit / moomoo |
+| BTC | 现货/夏普 (spot candles + Binance spot daily volume + 1Y rolling Sharpe) · 链上 (±5% realized supply density · AVIV = price ÷ True Market Mean) · 期权 · IBIT | Bitstamp / Binance / BRK / Deribit / CBOE |
 | 特色指标 Featured | 攻防 — XLP/QQQ offense-defense via ZigZag, with QQQ candles + XLP close above (QQQ down / XLP up = rotation, both down = broad sell-off) · 集中度 — S&P 500 ÷ S&P 500 Equal Weight (`^GSPC` / `^SPXEW`, realized cap concentration; read direction, not level — structural uptrend since 2023) paired with VIXEQ / VIX (implied concentration / dispersion, ≈ 1/√avg correlation, with percentile bands) · NYSE advance-decline line vs S&P 500 (WSJ Markets Diary, stored daily from 2026-11-20) | Yahoo / CBOE / WSJ |
 
 Series with a trailing distribution carry P5/P95 bands + a current-percentile badge, and
