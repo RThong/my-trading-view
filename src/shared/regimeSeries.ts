@@ -46,6 +46,11 @@ export const REGIME_SERIES = [
   // 核心资本品(非国防剔飞机)新订单 / 出货(FRED NEWORDER / ANXAVS,月频,十亿美元,季调;日期 = 当月 1 日)
   'coreCapexOrders',
   'coreCapexShipments',
+  // 电脑与电子产品新订单 / 出货(FRED A34SNO / A34SVS,Census M3,月频,十亿美元,季调;日期 = 当月 1 日)
+  'electronicsOrders',
+  'electronicsShipments',
+  // 费城联储制造业「未来一般活动」扩散指数(FRED GAFDFSA066MSFRBPHI,月频,日期 = 当月 1 日;企业对未来 6 个月的预期,不是领先 6 个月)
+  'phillyFutureActivity',
   // 美国实际 GDP 环比年化(季频 %,FRED A191RL1Q225SBEA,落季末;「宏观 · GDP」)
   'gdpReal',
   'lmiFlowUnemp',

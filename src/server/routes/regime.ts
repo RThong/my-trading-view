@@ -233,6 +233,11 @@ async function fetchFresh(prev: RegimeCached | undefined): Promise<{ value: Regi
     // 核心资本品(非国防、剔飞机)新订单 / 出货(月频,百万美元,季调;Census M3,约次月底发)
     coreCapexOrders: fredSeries('NEWORDER', MACRO_HISTORY_START_DATE),
     coreCapexShipments: fredSeries('ANXAVS', MACRO_HISTORY_START_DATE),
+    // 电脑与电子产品新订单 / 出货(Census M3,月频,百万美元,季调)
+    electronicsOrders: fredSeries('A34SNO', MACRO_HISTORY_START_DATE),
+    electronicsShipments: fredSeries('A34SVS', MACRO_HISTORY_START_DATE),
+    // 费城联储制造业调查「未来一般活动」扩散指数(问企业对未来 6 个月的预期;季调,月频,可正可负,0 = 持平)
+    phillyFuture: fredSeries('GAFDFSA066MSFRBPHI', MACRO_HISTORY_START_DATE),
     // 实际 GDP 环比年化(季频 %,BEA)。FRED 把季度记在季初(2026-07-01 = Q3),改落季末(fetchers/quarter 的约定):
     // 落季初会让读数比季度结束还早三个月出现在图上
     gdpReal: fredSeries('A191RL1Q225SBEA', MACRO_HISTORY_START_DATE).then((rows) =>
@@ -583,6 +588,7 @@ async function fetchFresh(prev: RegimeCached | undefined): Promise<{ value: Regi
     sepMedianLr: 'sepMedianLr',
     unrate: 'unrate',
     gdpReal: 'gdpReal',
+    phillyFutureActivity: 'phillyFuture',
     // 下面几条原本只当派生量的腿在内部用(repoStress / vixSpotTerm / rxmSpx),现在原样发出来:
     // 前端用 ChartDoc 的 calc 现算差 / 比值,注册表下拉只放原始序列(派生的那几条仍照算、照发,见下)
     iorb: 'iorb',
@@ -917,6 +923,8 @@ async function fetchFresh(prev: RegimeCached | undefined): Promise<{ value: Regi
   // 核心资本品:百万美元 → 十亿美元
   put('coreCapexOrders', raw.coreCapexOrders && scale(raw.coreCapexOrders, 0.001));
   put('coreCapexShipments', raw.coreCapexShipments && scale(raw.coreCapexShipments, 0.001));
+  put('electronicsOrders', raw.electronicsOrders && scale(raw.electronicsOrders, 0.001));
+  put('electronicsShipments', raw.electronicsShipments && scale(raw.electronicsShipments, 0.001));
   // 交集相减,锚在 SOFR 的营业日:IORB 是 FRED「Daily, 7-Day」—— 连周末都有,还会提前挂出未来几天
   // (2026-10-24 已挂到 10-26)。并集前向填充会造出约 550 个周末点 + 未来日期点(都用旧 SOFR),
   // 塞进时间轴还把周五的值在分位里算三遍。IORB 天天有值,交集即 SOFR 的日期,不丢真实观测。

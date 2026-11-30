@@ -227,6 +227,27 @@ export const SERIES_META: Record<RegimeSeries, SeriesMeta> = {
     unit: '十亿美元',
     aliases: ['anxavs', '资本品', 'capex', '耐用品'],
   },
+  electronicsOrders: {
+    label: '电脑与电子产品新订单(不含半导体)',
+    category: '通胀·宏观',
+    freq: '月',
+    unit: '十亿美元',
+    aliases: ['a34sno', '电子', 'ai', '订单'],
+  },
+  electronicsShipments: {
+    label: '电脑与电子产品出货',
+    category: '通胀·宏观',
+    freq: '月',
+    unit: '十亿美元',
+    aliases: ['a34svs', '电子', '半导体', 'ai', '出货'],
+  },
+  phillyFutureActivity: {
+    label: '费城联储制造业 未来一般活动(6 个月预期)',
+    category: '通胀·宏观',
+    freq: '月',
+    unit: '扩散指数',
+    aliases: ['费城联储', 'philly fed', 'pmi', '预期'],
+  },
   gdpReal: {
     label: '美国实际 GDP 环比年化 (BEA)',
     category: '通胀·宏观',
@@ -635,6 +656,8 @@ export const DERIVED: Partial<Record<RegimeSeries, 'calc' | 'server'>> = {
   continuingClaims: 'server',
   coreCapexOrders: 'server', // 百万 → 十亿美元
   coreCapexShipments: 'server',
+  electronicsOrders: 'server', // 百万 → 十亿美元
+  electronicsShipments: 'server',
   dieselCrack: 'server', // ULSD × 42 − WTI
   rbobCrack: 'server', // RBOB × 42 − WTI
   crack321: 'server', // (2 × RBOB + ULSD) × 42 / 3 − WTI
