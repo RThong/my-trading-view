@@ -252,6 +252,8 @@ SPY 的 25Δ 改走 CBOE VIX 分解后**可以回填**(2022-09 起,见取数总�
   类型文档却写着格级也支持 `'top'`(源码 `PanePrimitiveWrapper` 没实现 top / bottom 分层)。
   `hoveredSeriesOnTop`(lw 默认开)我们已在 `chart/core.ts` 的 `CHART_OPTIONS` 关掉:TradingView 悬停不改层级,开着时鼠标碰到竖线图层它就盖住 K 线。
   若重新打开它,挂靠的 series 要选这一格 `seriesOrder()` 最大的那条、层次一变就换挂:图元被命中时 lw 把挂靠的 series 当悬停源挪到最上层画,挂在别的 series(如背景色带)上,悬停画线时它会整片盖住 K 线。
+  ⚠️ **`chart.removeSeries` 不会调挂在那条 series 上的图元的 `detached()`**(5.2 源码只在 `detachPrimitive` 里调):图元在 `attached` 里订阅的图表事件(如 `subscribeCrosshairMove`)就留在图上,
+  回调里再取 `series.getPane()` 抛 `Value is null`,且图表库逐个调回调不 try/catch、排在后面的监听全收不到。删 / 重建 series(换画法)前没先 detach 的,要自己调 `prim.detached()`(见 `useAxisDecor`)。
   验层级时别用和 K 线同色的东西读像素(下跌标签与跌 K 线同为 `#ef4444`,读到红色分不出谁在上);要分画布读:`elementsFromPoint` 里第一块是顶层画布。
 
 ## 约定
@@ -266,6 +268,10 @@ SPY 的 25Δ 改走 CBOE VIX 分解后**可以回填**(2022-09 起,见取数总�
   已设过别的值则不覆盖;临时跳过用 `--no-verify`)。⚠️ 它检查的是**工作区**,不是要推送的提交 —— 工作区不干净时会提示。
 - 注释用中文。声明式优先于命令式 `for` 循环。
 - **报警阈值只写在 `src/shared/alertRules.ts`**(分位带的风险端、常态带、警戒线):固定面板图层用 `...ruleMarks(id)` 取,别在 `docs.ts` 里手写 `percentile` / `refLines`(`views/chartDoc/ruleMarks.test.ts` 会拦)。改切点 / 含义就把规则的 `version` +1(存档按版本区分)。分位规则的 `since` 缺省 2018-01-01(`pctl` 里的 `PCTL_SINCE`):序列放长到全历史时切点不跟着变;图上分位色带也只染 `since` 之后的点,更早的只画走势(P5 / P95 横线照常全图)。逐日状态(扫描用,截到当天、带滞后带)见 `shared/calc/ruleState.ts`。
+- **无前视(派生序列不看未来)**:新写派生序列 / 指标 / 规则状态,某天的值只能用**截到那天**的数据 —— 滚动窗口或扩张窗口(同 `shared/calc/ruleState`、`backtest/signal` 的分位),不做全样本标准化 / 全样本回归。
+  ① **低频序列按发布日对齐**:FRED 等源的日期是**数据所属期**(CPI 记数据月、GDP 落季末),展示可以照用;但凡拿去和日线逐日比(回测、扫描、「那天能看到什么」)要按发布日错开 —— 有现成发布日的用 `coreCpiRelease` / `corePceRelease`,没有的至少按源的常规发布滞后推后。
+  ② **非用全样本不可时写明「会重算历史」**:注释里写,序列描述里也写(如图上 P5 / P95 分位带按整段历史算,只供看图,扫描 / 存档走 `ruleState` 的截到当天口径)。
+  ③ **源头会事后改写的序列**(HLW / 中島的模型估计、Shiller E10 的近几月插值、ISM 回填拼接、EIA 周报修订等,见取数总览各行):本身就不是「当时看到的值」,回测用时要意识到这一层,不能拿来论证「当时市场定价错了」。
 - **目录按「纯计算 / 业务」划界,业务再按视角(路由)分**:纯计算放 `web/chart`、`shared/calc`、
   `server/analytics`、`server/backtest`(允许循环),按谁在用分:前后端都用 → `shared/calc`,只后端用 → `server/analytics`,只前端用 → `web/chart`
   (交易日历 / 月度到期日这类日期计算也算纯计算,别放 `jobs/`;job import fetcher,反之不行:fetcher 别 import `jobs/`);前端业务里跨视角复用的视图放 `web/views/`,
