@@ -59,7 +59,7 @@ export function unitPriceFormat(unit: AxisUnit | undefined, inHead?: (price: num
 
 /** 线性刻度:按 1 / 2 / 5 × 10^k 挑步长,让刻度数接近 count */
 export function linearTicks(lo: number, hi: number, count: number): number[] {
-  if (!(hi > lo) || count < 1) return [];
+  if (!(hi > lo) || count < 1 || !Number.isFinite(lo) || !Number.isFinite(hi)) return [];
   const raw = (hi - lo) / count;
   const mag = 10 ** Math.floor(Math.log10(raw));
   // 留一点容差:0.6 / 3 浮点出来是 0.20000000000000004,不容差会跳过 0.2 选成 0.5
@@ -69,15 +69,29 @@ export function linearTicks(lo: number, hi: number, count: number): number[] {
   return Array.from({ length: Math.max(n, 0) }, (_, i) => Number((first + i * step).toPrecision(12)));
 }
 
-/** 对数刻度:每个数量级取 1 / 2 / 5(太密就只取 1);范围窄到一个数量级以内时退回线性 */
+/** 对数轴下限 ≤ 0 时刻度往下画几个数量级 */
+const LOG_SPAN = 8;
+
+/**
+ * 对数刻度:每个数量级取 1 / 2 / 5(太密就只取 1,还密就隔几个数量级取一个);范围窄到一个数量级以内时退回线性。
+ * 自建轴可以上下拖得很开:轴顶换算会溢出成 Infinity(数量级个数无穷 → Array.from 抛 Invalid array length),
+ * 或跨几百个数量级(每个数量级一个刻度,字叠成一条色带)—— 前者不出刻度,后者抽稀到 count 以内
+ */
 export function logTicks(lo: number, hi: number, count: number): number[] {
-  if (!(hi > lo) || lo <= 0) return [];
+  if (!Number.isFinite(lo) || !Number.isFinite(hi) || count < 1 || !(hi > 0)) return [];
+  // 下限 ≤ 0(轴缩得很开、轴底换算出 ≤ 0 的价格)时取到上限往下 LOG_SPAN 个数量级,不夹的话一个刻度都不出;
+  // 正的下限不动:窄区间时图表库会加大公式的 offset,1e-4 以下的价格它照样分得开
+  if (lo <= 0) lo = hi / 10 ** LOG_SPAN;
+  if (!(hi > lo)) return [];
   if (hi / lo < 10) return linearTicks(lo, hi, count);
   const from = Math.floor(Math.log10(lo));
   const decades = Array.from({ length: Math.floor(Math.log10(hi)) - from + 1 }, (_, i) => 10 ** (from + i));
   const dense = decades.flatMap((d) => [d, 2 * d, 5 * d]).filter((v) => v >= lo && v <= hi);
+  if (dense.length <= count) return dense;
 
-  return dense.length <= count ? dense : decades.filter((v) => v >= lo && v <= hi);
+  const inRange = decades.filter((v) => v >= lo && v <= hi);
+  const stride = Math.ceil(inRange.length / count);
+  return inRange.filter((_, i) => i % stride === 0);
 }
 
 /** 色块上的字色:同图表库原生最新值标签的取法(灰度 > 160 用黑字),浅色线(亮黄 / 亮绿)上白字看不清 */

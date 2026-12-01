@@ -214,6 +214,7 @@ SPY 的 25Δ 改走 CBOE VIX 分解后**可以回填**(2022-09 起,见取数总�
   故**不读 `methodology_id`、不做图上标注**。重查方法见 `fetchers/computableGpu.ts` 顶部注释。
   ③`./reproduce`、collector 那套只对自建索引的人有用,我们是纯 API 消费方,仓库的 commit 大多与我们无关。
 - **图表**:用 BusinessDay(字符串日期)压掉周末空隙;跨标的共享 X 轴时先 `dropWeekends()`。
+- ⚠️ **lightweight-charts 5.2 对数轴的 `priceScale().setVisibleRange()` 不换算**:`getVisibleRange()` 返回前把内部范围换回价格(还按 minMove 取整),`setVisibleRange()` 却把传入值原样当内部值 —— 对数轴的内部值是 `log10(价格 + coordOffset) + logicalOffset`(常数随价格区间变、只在自动缩放真正重算时更换)。直接传价格会把轴拉到 10^84、线消失(2026-12 浏览器实测)。要设对数轴范围用 `chart/logRange` 的 `probeLogFormula`(探测当前公式,别从外面按区间猜)+ `toLogRange`;拖线(`useLineDrag`)不走这条:对数的左 / 右轴交给原生拖,对数独立轴不支持纵向拖(只横向平移)。
 - **lightweight-charts 图元的层级**:要画在 K 线之上(如画线的「置于顶层」),图元必须挂在 series 上(`series.attachPrimitive`)并让 paneView 的 `zOrder` 返回 `'top'`。
   ⚠️ **挂在格子上(`pane.attachPrimitive`)的图元,5.2 根本不读 `zOrder`**:一律在主画布上、先于 series 画,永远被 K 线盖住 ——
   类型文档却写着格级也支持 `'top'`(源码 `PanePrimitiveWrapper` 没实现 top / bottom 分层)。

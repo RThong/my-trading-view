@@ -14,6 +14,17 @@ test('刻度:线性按 1/2/5 步长;对数每个数量级取 1/2/5,太密只取 
   expect(logTicks(2, 600, 20)).toEqual([2, 5, 10, 20, 50, 100, 200, 500]);
   expect(logTicks(2, 600, 4)).toEqual([10, 100]);
   expect(logTicks(3, 9, 3)).toEqual(linearTicks(3, 9, 3));
+  // 对数轴缩到极小:轴顶换算溢出成 Infinity → 不出刻度(曾抛 RangeError: Invalid array length)
+  expect(logTicks(1e-5, Infinity, 10)).toEqual([]);
+  expect(logTicks(-Infinity, 1000, 10)).toEqual([]);
+  expect(linearTicks(0, Infinity, 10)).toEqual([]);
+  // 跨几百个数量级:按间隔抽稀,刻度数不超过 count(曾每个数量级画一个,几百个字叠成一条色带)
+  const wide = logTicks(1e-100, 1e100, 10);
+  expect(wide.length).toBeLessThanOrEqual(10);
+  expect(wide.length).toBeGreaterThan(1);
+  // 轴底换算出 ≤ 0 的价格:取到上限往下 8 个数量级照样出刻度(曾一个都不出);正的极小下限照常出
+  expect(logTicks(-5, 1000, 10)).toEqual([1e-5, 0.0001, 0.001, 0.01, 0.1, 1, 10, 100, 1000]);
+  expect(logTicks(1e-6, 1e-5, 10).length).toBeGreaterThan(0);
   expect(fmtTick(24)).toBe('24');
   expect(fmtTick(2.375)).toBe('2.38');
 });

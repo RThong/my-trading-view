@@ -18,6 +18,7 @@ import { type ChartDoc, isFitTarget, isMarkLayer, type Layer, onItsScale, type P
 import { expandIndicators, isVolumePlot, type LayerData } from './layerPoints';
 import { drawnKind } from './registry';
 import type { LayerSeries } from './useDocChart';
+import { probeLogFormula, toLogRange } from '../../chart/logRange';
 
 /** 鼠标落在第几格的哪根多出来的轴上 */
 export type StripHit = { paneIndex: number; paneId: string; scaleId: string };
@@ -28,6 +29,8 @@ const NO_LAYOUT: Layout = { slots: 0, panes: [] };
 const NATIVE_PAD = 22;
 // 在多出来的轴上上下拖:每像素缩放的比例(同原生轴的手感:往下拖 = 范围变大 = 线压扁)
 const DRAG_RATE = 0.006;
+/** 对数轴拖动时内部值的上限(价格约 10^36,远超实际用途;再大换回价格会溢出) */
+const LOG_LIMIT = 40;
 
 /** 真画在这根轴上、要算单位和颜色的线(标记图层、成交量柱各挂自己的隐形轴,不算) */
 function onScale(pane: Pane, scaleId: string): Layer[] {
@@ -254,6 +257,14 @@ export function useAxisDecor(
       const hit = stripAtRef.current(e);
       return hit && { s: stripSeriesRef.current.get(`${hit.paneId}:${hit.scaleId}`) };
     };
+    // 价格轴「可视范围」对应的那一截(扣掉上下留白)两端的价格,不经 getVisibleRange 的取整
+    const marginRange = (s: ISeriesApi<SeriesType>) => {
+      const h = s.getPane().getHeight();
+      const { top, bottom } = s.priceScale().options().scaleMargins;
+      // 下端同图表库口径:internalHeight − 1
+      const [a, b] = [s.coordinateToPrice(h * top), s.coordinateToPrice(h * (1 - bottom) - 1)];
+      return a === null || b === null ? null : { from: Math.min(a, b), to: Math.max(a, b) };
+    };
     const onDown = (e: PointerEvent) => {
       const hit = e.button === 0 ? seriesAt(e) : undefined;
       if (!hit) return;
@@ -264,17 +275,37 @@ export function useAxisDecor(
       const ps = s.priceScale();
       const range = ps.getVisibleRange();
       if (!range) return;
-      // 对数轴在对数空间里缩放,上下才对称
       const log = ps.options().mode === PriceScaleMode.Logarithmic;
-      const [fwd, back] = log ? [Math.log, Math.exp] : [(v: number) => v, (v: number) => v];
-      const [lo, hi] = [fwd(Math.min(range.from, range.to)), fwd(Math.max(range.from, range.to))];
+      // 对数轴的起点价格区间一律用坐标换价格(扣掉轴的上下留白):getVisibleRange 按最小变动价位取整,对数轴上误差看的是
+      // 下端的相对误差 —— 下端 0.004 会被取成 0、0.301~0.304 会成 0.30~0.30,起点一错第一次移动就跳
+      const start = log ? marginRange(s) : range;
+      if (!start) return;
       const y0 = e.clientY;
+      // 拖动在「setVisibleRange 认的空间」里做:线性轴就是价格;对数轴是图表库的内部对数值(见 chart/logRange),
+      // 这个空间对数轴本来就是对数刻度,在里面等比缩放上下才对称,也不用每步来回换算(不会碰 log(0))。
+      // 对数轴第一次真正移动时才探测公式、换算起点 —— 探测会把轴切成手动,点一下不拖不该改轴
+      let span: { lo: number; hi: number } | null = log ? null : { lo: start.from, hi: start.to };
 
       const onMove = (m: PointerEvent) => {
-        const half = ((hi - lo) / 2) * Math.exp((m.clientY - y0) * DRAG_RATE);
-        const mid = (lo + hi) / 2;
+        // 纵向没动(点一下时的横向抖动)不碰轴:探测和 setVisibleRange 都会把轴切成手动
+        if (m.clientY === y0) return;
+        if (!span) {
+          const f = probeLogFormula(ps);
+          // 探测读不出(按图表库 5.2 的公式进不来):轴已被设成探测范围,恢复自动,别让线停在看不见的地方
+          if (!f) return ps.setAutoScale(true);
+          const r = toLogRange(start, f);
+          // 起点换算不出有限值(上一次拉得太开、轴顶价格已溢出成 Infinity):恢复自动,别把 NaN 写进轴
+          if (!Number.isFinite(r.from) || !Number.isFinite(r.to)) return ps.setAutoScale(true);
+          span = { lo: Math.min(r.from, r.to), hi: Math.max(r.from, r.to) };
+        }
+        const mid = (span.lo + span.hi) / 2;
+        // 对数轴的内部值不出 ±LOG_LIMIT:超过约 312 换回价格就溢出成 Infinity,下一次拖动的起点会变 NaN。
+        // 夹的是半宽、中心不动 —— 两端各自截断会让中心偏离数据,之后再放大就围着空白放大、线看不见
+        const lim = log ? LOG_LIMIT - Math.abs(mid) : Infinity;
+        const half = Math.min(((span.hi - span.lo) / 2) * Math.exp((m.clientY - y0) * DRAG_RATE), Math.max(lim, 0));
+        if (!(half > 0)) return;
         ps.setAutoScale(false);
-        ps.setVisibleRange({ from: back(mid - half), to: back(mid + half) });
+        ps.setVisibleRange({ from: mid - half, to: mid + half });
       };
       const onUp = () => {
         window.removeEventListener('pointermove', onMove);
