@@ -7,6 +7,10 @@ data/*.db
 data/*.db-journal
 data/*.db-wal
 data/*.db-shm
+# scripts/pull-db.sh:下载中的临时文件 + 当前是哪一份
+data/*.download*
+data/.db-version
+data/.pull-db.lock
 data/logs/
 
 .DS_Store

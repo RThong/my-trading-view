@@ -1,6 +1,6 @@
 # 方案:库放 GitHub、由 Actions 跑 daily
 
-> 状态:**已定做**(2026-11-19 用户定,不做「本机跑完再上传」的过渡方案)。还没动手;CBOE 已于 11-30 切完,12-01 看一天,最早 12-02 动手(见「下一步」)。
+> 状态:**进行中**(2026-11-19 用户定做)。2026-12-01:`market-snapshots` 的 `db.yml` 已上线并跑通一轮(本机库做种子,存进 `db` Release),与本机 launchd **并行**;12-02 早上看过 Actions 第一次真抓的那轮后切换(停本机三个定时任务、改为 `scripts/pull-db.sh` 下载;用户已授权直接停,不用再问)。
 > ⚠️ my-trading-view 是**公开仓库**:workflow 与 Release 都不能放这里(公开仓库的 Release 人人能下,库里有授权数据,Actions 日志也公开)。
 > 放私有仓库(倾向直接用 `market-snapshots`:已有 cron-job.org 触发),checkout 公开的 my-trading-view 代码来跑。
 > 起因:真实库只在家里那台电脑,公司电脑是空库;本机常关机 / 没网,快照型数据漏一天补不回。
