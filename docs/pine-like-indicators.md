@@ -152,6 +152,7 @@ type Indicator = {
 6. **按 plot 显隐**:类别背景不进图例(`IndicatorRow` 滤掉 `classes`),现在只能整个指标一起藏,不能只藏背景留比值;导出图片的图例也少了背景各类的名字。做法参考 TV 指标「样式」里每个 plot 的勾选框。✅ 第二版已做(2026-12-02):`indicator.hiddenPlots`;编辑器数据页逐个勾,固定面板图例里背景类 plot(快线 / 慢线)可点;导出图片的图例仍不列背景类。
 7. **`setIndicatorPeriods` 会丢 `inputs`**(`chartDoc.ts`,重建成 `{ id, periods }`):第一版没有同时带周期和参数的指标所以走不到;EMA / RSI 迁进 schema 时必须一起改。✅ 第二版已做(2026-12-02):`setIndicatorPeriods` 换成 `setIndicatorInput`,周期并进 `inputs`,改一个参数不丢别的参数和显隐。
 8. **脚本化(页面里写指标、复制文本分享,同 TV 发布 Pine)暂不做**(2026-12-02 用户定):自用为主,发给别人看用导出图片 / JSON 就够;代价是页面脚本没有 typecheck / 单测 / lint 保护。真要做时路线已定:语法用 JS(不自造语言、不写解析器),函数库照 Pine 命名(`input.*` / `plot` / `bgcolor` / `ta.*` / `request`),在 Web Worker 里整列计算;`indicatorDefs` 现有定义只依赖参数 schema、`plots(inputs)` 和纯函数 `compute(pts, inputs, ctx)`,把函数体改成脚本文本即可迁过去。取数仍走注册表序列 id,所以对方也得跑这个看板。
+9. **周 / 月线下同一期两个不同分型只留一个**(第三版 review 2026-12-02,`/code-review` + Codex 复验):箭头按期取最大(`plotDisplay` → `aggregateMax`),分型标签的值是类别码(1~4),同一期两个不同类别时只剩码大的那个、另一个连文字一起丢。旧固定面板(`rpLabel` 标记图层)也是这样,不是第三版引入的;合成数据与「真实价格 + 常数 HY」能碰出来,缺省参数 + 真实 HY 的历史里没见过。要修就按 (周期, 类别值) 去重,同期不同类别都留,确认 / 候选这类恒为 1 的仍每期一个。
 
 ## 6. 读过的 Pine 文档(v6)
 
@@ -169,6 +170,8 @@ type Indicator = {
 第二版:✅ 完成(2026-12-02),方案见 [`pine-like-indicators-v2-plan.md`](pine-like-indicators-v2-plan.md)。EMA / RSI / 布林带 / MACD 迁到参数 schema(周期并进 `inputs`,旧存档的 `indicator.periods` 载入时并进来),编辑器按 schema 出参数面板 + 按 plot 显隐,攻防比值 / 均线恢复 2px 带价签;缺省参数读数与第一版 16 组输入逐点相同。攻防仍不进「加指标」菜单(算法要求比值为正)。剩下的:删服务端 8 条序列与输出可引用(§5 第 1 项)、轮动阶段改写成指标。
 
 目录整理(2026-12-02):指标从 `web/chart/indicatorDefs.ts` 挪到 `src/shared/indicators/`,一个指标一个文件(`ema` / `bb` / `macd` / `rsi` / `volume` / `attackDefense`,攻防的算法与定义合一),`index.ts` 汇总、`types.ts` 放类型、`ta.ts` 放基础函数(原 `web/chart/indicators.ts`)、`zigzag.ts` 原 `shared/calc/zigzag.ts`;涨跌色挪到 `shared/colors.ts`。逻辑未改:缺省读数 16 组、攻防 8 条对账逐点相同。
+
+第三版:✅ 完成(2026-12-02),方案见 [`pine-like-indicators-v3-plan.md`](pine-like-indicators-v3-plan.md)。攻防上格的轮动阶段改成一个指标图层(`shared/indicators/rotationPhase`,算法原样包装 `rotationSeries`,11 个阈值成参数);指标框架加了箭头标记 plot(`kind: 'markers'`,同 Pine `plotshape`)。合成数据单测与 `rotationSeries` 逐点相同,「当时」细带与确认箭头过了无前视测试。**与服务端真实数据的逐日对账待回家跑**:`bun scripts/rotation-parity.ts`(公司空库没有 HY 利差),一致后可删该脚本。服务端 8 条 rp* 序列暂留(同攻防,§5 第 1 项)。
 
 逐步方案见 [`pine-like-indicators-v1-plan.md`](pine-like-indicators-v1-plan.md)。要点:
 
