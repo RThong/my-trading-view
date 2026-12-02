@@ -1,16 +1,10 @@
 // 「特色指标 · 攻防」tab:上 QQQ 蜡烛 + XLP 收盘线,下 XLP / QQQ 比值 + 慢线背景(ZigZag 攻防 regime)+ 快线底部细带。
-// 序列都由服务端算好(shared/calc/attackDefense),这里只是一份 ChartDoc,与图表编辑器同一格式。
+// 上格序列由服务端算好(shared/calc/rotationPhase);下格是一个指标图层(chart/indicatorDefs 的 attackDefense)。与图表编辑器同一格式。
 import { FAST_BAND, FAST_MA, SWING_PCT } from '../../../shared/calc/attackDefense';
 import { ROTATION_LABELS } from '../../../shared/calc/rotationPhase';
-import { SIGNED_DOWN, SIGNED_UP } from '../../chart/palette';
 import type { ChartDoc, Layer } from '../../views/chartDoc/chartDoc';
 
-// 防守绿、进攻红:同全站涨绿跌红
-const DEFENSE = SIGNED_UP;
-const OFFENSE = SIGNED_DOWN;
-// 慢线背景:已确认的深一些,末段待定(拐点还没确认,随时可能被改写)浅一些;快线细带用近实色,和背景分得开
-const CONFIRMED = 0.35;
-const PENDING = 0.15;
+// 底部细带用近实色,和半透明背景分得开
 const STRIP = 0.9;
 
 function band(id: string, series: string, title: string, color: string, opacity: number, strip?: true): Layer {
@@ -81,17 +75,17 @@ export const ATTACK_DEFENSE: ChartDoc = {
       id: 'p2',
       stretch: 1,
       scales: [{ id: 'right', side: 'right' }],
-      // 同格里排在前面的画在上层(同 TradingView):快线细带要压在慢线背景上面,否则半透明的背景盖上去混成橄榄色
+      // 一个指标出比值、均线、快线细带、慢线背景四样(定义与配色见 chart/indicatorDefs 的 attackDefense)。
+      // 源线 = 防守腿 XLP,进攻腿是参数(缺省 qqq);服务端那 8 条攻防序列仍照发(见 docs/pine-like-indicators.md §5),这里不再读
       layers: [
-        // 中性灰:压在红绿背景上、明暗两种底色下都看得清
-        { id: 'l3', series: 'xlpQqq', scale: 'right', color: '#78716c', title: 'XLP/QQQ' },
-        { id: 'l2', series: 'xlpQqqMa20', scale: 'right', color: '#f59e0b', title: `MA${FAST_MA}` },
-        band('st1', 'adFastDefense', '快线防守', DEFENSE, STRIP, true),
-        band('st2', 'adFastOffense', '快线进攻', OFFENSE, STRIP, true),
-        band('bg1', 'adZigDefense', '防守', DEFENSE, CONFIRMED),
-        band('bg2', 'adZigOffense', '进攻', OFFENSE, CONFIRMED),
-        band('bg3', 'adZigDefensePending', '防守(待定)', DEFENSE, PENDING),
-        band('bg4', 'adZigOffensePending', '进攻(待定)', OFFENSE, PENDING),
+        {
+          id: 'l3',
+          series: 'XLP',
+          scale: 'right',
+          color: '#78716c',
+          title: 'XLP/QQQ',
+          indicator: { id: 'attackDefense' },
+        },
       ],
       desc: [
         '定义:XLP / QQQ 比值(收盘价,不计分红),1999 起。',

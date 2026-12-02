@@ -7,7 +7,7 @@ import { CHART_CHROME, useTheme } from '../../hooks/theme';
 import type { ChartDoc } from '../../views/chartDoc/chartDoc';
 import { readRenderHash } from '../../views/chartDoc/docLink';
 import { earliestTime, latestTime } from '../../views/chartDoc/Legend';
-import { allSevenDay, layerRequest, useLayerData } from '../../views/chartDoc/layerPoints';
+import { allSevenDay, layerRequests, useLayerData } from '../../views/chartDoc/layerPoints';
 import { useCrosshairLegend } from '../../views/chartDoc/useCrosshairLegend';
 import { useDocChart } from '../../views/chartDoc/useDocChart';
 import { useAxisDecor } from '../../views/chartDoc/useAxisDecor';
@@ -81,7 +81,7 @@ function RenderChart({
   const theme = useTheme();
 
   const sevenDay = allSevenDay(doc);
-  const requests = doc.panes.flatMap((p) => p.layers.map((l) => layerRequest(l, sevenDay)));
+  const requests = doc.panes.flatMap((p) => p.layers.flatMap((l) => layerRequests(l, sevenDay)));
   const { points, bars, isLoading, error, missing } = useSeriesData(requests, interval);
   const data = useLayerData(doc, points, interval, bars);
   const { chartRef, seriesRef } = useDocChart(containerRef, doc, data, {

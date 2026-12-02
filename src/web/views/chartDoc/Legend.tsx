@@ -216,15 +216,17 @@ function IndicatorRow({ doc, data, hoverTime, onHidden, layer: l, pane, info }: 
       <NameText text={layerLabel(doc, l, { withShift: false })} />
       <LayerTags pane={pane} layer={l} data={data} />
       {info}
-      {plots.map((p) => {
-        const v = asOfPoint(data[plotId(l, p)]?.display, hoverTime)?.value;
-        // 没数(如周线下的 365 年线)不占位
-        return v === undefined ? null : (
-          <span key={p.key} className="tabular-nums" style={{ color: p.color }}>
-            {p.title} {p.kind === 'volume' ? VOLUME_FMT.format(v) : fmtValue(v)}
-          </span>
-        );
-      })}
+      {plots
+        .filter((p) => !p.classes)
+        .map((p) => {
+          const v = asOfPoint(data[plotId(l, p)]?.display, hoverTime)?.value;
+          // 没数(如周线下的 365 年线)不占位
+          return v === undefined ? null : (
+            <span key={p.key} className="tabular-nums" style={{ color: p.color }}>
+              {p.title} {p.kind === 'volume' ? VOLUME_FMT.format(v) : fmtValue(v)}
+            </span>
+          );
+        })}
       <HideButton onClick={() => onHidden([l.id], true)} />
     </span>
   );

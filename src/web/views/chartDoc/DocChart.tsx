@@ -5,7 +5,7 @@ import { openInEditor } from './openInEditor';
 import type { Interval } from '../../hooks/interval';
 import { type ChartDoc, type Layer, setLayerHidden, setStretches } from './chartDoc';
 import { layerLabel } from './layerLabel';
-import { allSevenDay, layerRequest, useLayerData } from './layerPoints';
+import { allSevenDay, layerRequests, useLayerData } from './layerPoints';
 import { Legend } from './Legend';
 import { useCrosshairLegend } from './useCrosshairLegend';
 import { useDocChart } from './useDocChart';
@@ -49,7 +49,7 @@ export function DocChart({
 
   const layers = doc.panes.flatMap((p) => p.layers);
   const sevenDay = allSevenDay(doc);
-  const requests = layers.map((l) => layerRequest(l, sevenDay));
+  const requests = layers.flatMap((l) => layerRequests(l, sevenDay));
   const { points, bars, isLoading, error, missingKeys, stale } = useSeriesData(requests, interval);
   const data = useLayerData(doc, points, interval, bars);
   const { chartRef, seriesRef } = useDocChart(containerRef, doc, data, {
@@ -68,10 +68,12 @@ export function DocChart({
     hit
       .filter((l, i) => hit.findIndex((x) => x.series === l.series && x.calc?.series === l.calc?.series) === i)
       .map((l) => layerLabel(doc, l));
+  // 一个图层可能有好几条请求(指标的序列参数),任一条命中就算这层
+  const hitBy = (keys: string[]) => (l: Layer) => layerRequests(l, sevenDay).some((r) => keys.includes(requestKey(r)));
   // 源这次没拉到、服务端拿上一份顶上的:线照画,但要说明不是最新
-  const staleNames = namesOf(layers.filter((_, i) => stale.includes(requestKey(requests[i]))));
+  const staleNames = namesOf(layers.filter(hitBy(stale)));
   // 缺数的也按图例名报(missing 是注册表名,与图例、上一条提示对不上)
-  const missingNames = namesOf(layers.filter((_, i) => missingKeys.includes(requestKey(requests[i]))));
+  const missingNames = namesOf(layers.filter(hitBy(missingKeys)));
   const status = [
     isLoading ? '加载中…' : undefined,
     error ? `取数失败:${error.message}` : undefined,

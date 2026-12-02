@@ -1,15 +1,22 @@
 // 从「文档 + 取到的序列数据」算出每个图层最终要画的点(平移后的序列)。渲染层与图例只认这里的结果,不再自己拼。
 import { useMemo } from 'react';
-import { aggregateMax, aggregateSum, isWeekend, type Bar, type LinePoint } from '../../chart/core';
+import { aggregate, aggregateMax, aggregateSum, isWeekend, type Bar, type LinePoint } from '../../chart/core';
 import type { Interval } from '../../hooks/interval';
 import { earliestIso } from '../../../shared/calc/isoDate';
 import { shiftBusinessDays } from '../../chart/analysis';
 import { type BandPoint, percentileMarks } from '../../chart/percentileMarks';
-import { INDICATORS, periodsOf, type PlotPoint, type PlotSpec } from '../../chart/indicatorDefs';
+import {
+  INDICATORS,
+  inputsOf,
+  periodsOf,
+  seriesInputs,
+  type PlotPoint,
+  type PlotSpec,
+} from '../../chart/indicatorDefs';
 import { volumeColor } from '../../chart/palette';
 import { isMarkLayer, type ChartDoc, type Layer, type Pane, type RefLine } from './chartDoc';
 import { drawnKind, seriesDef } from './registry';
-import { requestKey } from './useSeriesData';
+import { requestKey, type SeriesRequest } from './useSeriesData';
 
 export type LayerData = {
   /** 画在图上的点(蜡烛图层是收盘:图例、分位、对准横轴都读它);成交量柱的点带 color(按同图蜡烛涨跌) */
@@ -24,6 +31,20 @@ const EMPTY: LinePoint[] = [];
 // 图例按原图层分组(一个指标一行)。子线不进 JSON,只在内存里
 export function plotId(l: Layer, p: PlotSpec): string {
   return `${l.id}#${p.key}`;
+}
+
+/** 背景类 plot 按类拆出的 0/1 子线:id = 图层 id#样名:类别下标(':' 只出现在这种子线上,见 isClassPlotId) */
+export function classPlotId(l: Layer, p: PlotSpec, k: number): string {
+  return `${plotId(l, p)}:${k}`;
+}
+
+/**
+ * 类别子线(值是 0/1 标志,不是读数:不进图例读数、不挡对数轴)。只看最后一个 # 之后的「样名:下标」:
+ * parseChartDoc 允许图层 id 自带冒号(如 l:1),它的普通子线 l:1#hist 不能被认成类别子线
+ */
+export function isClassPlotId(id: string): boolean {
+  const hash = id.lastIndexOf('#');
+  return hash >= 0 && id.slice(hash + 1).includes(':');
 }
 
 /** 渲染用文档里的指标子线(id 带 #;用户的图层 id 由 nextId 生成,不含 #) */
@@ -48,17 +69,34 @@ export function plotsOf(l: Layer, sevenDay: boolean): PlotSpec[] {
 
 function expandLayer(l: Layer, sevenDay: boolean): Layer[] {
   if (!l.indicator) return [l];
-  return plotsOf(l, sevenDay).map((p) => ({
-    id: plotId(l, p),
-    series: l.series,
-    // 成交量柱挂自己的隐形轴(id 同子线 id,不和别的线共轴):只占格子底部一条,见 useDocChart 的 VOLUME_STRIP
-    scale: p.kind === 'volume' ? plotId(l, p) : l.scale,
-    color: p.color,
-    title: p.title,
-    ...(p.kind !== 'line' && { render: { kind: p.kind } }),
-    ...(p.refLines && { refLines: p.refLines }),
-    ...(l.hidden && { hidden: true as const }),
-  }));
+  const hidden = l.hidden && { hidden: true as const };
+
+  return plotsOf(l, sevenDay).flatMap((p): Layer[] =>
+    p.classes
+      ? // 背景按类拆成几条 0/1 子线,复用现有 background 画法(一层一个颜色)
+        p.classes.map((c, k) => ({
+          id: classPlotId(l, p, k),
+          series: l.series,
+          scale: l.scale,
+          color: c.color,
+          title: c.title,
+          render: { kind: 'background', opacity: c.opacity, ...(p.strip && { strip: true as const }) },
+          ...hidden,
+        }))
+      : [
+          {
+            id: plotId(l, p),
+            series: l.series,
+            // 成交量柱挂自己的隐形轴(id 同子线 id,不和别的线共轴):只占格子底部一条,见 useDocChart 的 VOLUME_STRIP
+            scale: p.kind === 'volume' ? plotId(l, p) : l.scale,
+            color: p.color,
+            title: p.title,
+            ...(p.kind !== 'line' && { render: { kind: p.kind } }),
+            ...(p.refLines && { refLines: p.refLines }),
+            ...hidden,
+          },
+        ],
+  );
 }
 
 // 同一份文档展开一次:渲染层的 effect 按引用判断文档变没变,每次新展开一份会让它们白跑
@@ -79,24 +117,38 @@ export function expandIndicators(doc: ChartDoc): ChartDoc {
 }
 
 // 指标结果按「源序列的点 × 指标签名」缓存:同一条现货上同时有 EMA 和布林带(期权页就是)各存各的,
-// 切眼睛、改色时不重算、子线不重灌
+// 切眼睛、改色时不重算、子线不重灌。有序列参数的(攻防)另要那几条输入的数组也没变才算命中
 // 按 K 线算的(成交量)按 K 线数组缓存
-const computed = new WeakMap<LinePoint[] | Bar[], Map<string, PlotPoint[][]>>();
-function indicatorPoints(l: Layer, pts: LinePoint[], bars: Bar[], daily: boolean, sevenDay: boolean): PlotPoint[][] {
-  const { id, periods } = l.indicator!;
+type Computed = { extras: LinePoint[][]; out: PlotPoint[][] };
+const computed = new WeakMap<LinePoint[] | Bar[], Map<string, Computed>>();
+function indicatorPoints(
+  l: Layer,
+  pts: LinePoint[],
+  bars: Bar[],
+  daily: boolean,
+  sevenDay: boolean,
+  series: Record<string, LinePoint[]>,
+): PlotPoint[][] {
+  const { id, periods, inputs } = l.indicator!;
   const def = INDICATORS[id];
   const input = 'fromBars' in def ? bars : pts;
-  const sig = JSON.stringify([id, periods, sevenDay, daily]);
-  const bySig = computed.get(input) ?? new Map<string, PlotPoint[][]>();
+  const sig = JSON.stringify([id, periods, inputs, sevenDay, daily]);
+  const extras = Object.values(series);
+  const bySig = computed.get(input) ?? new Map<string, Computed>();
   computed.set(input, bySig);
   const hit = bySig.get(sig);
-  if (hit) return hit;
+  if (hit && hit.extras.length === extras.length && hit.extras.every((e, i) => e === extras[i])) return hit.out;
 
   const out =
     'fromBars' in def
       ? def.fromBars(bars)
-      : def.compute(pts, periodsOf(id, periods, sevenDay), { daily, autoYear: sevenDay && !periods });
-  bySig.set(sig, out);
+      : def.compute(pts, periodsOf(id, periods, sevenDay), {
+          daily,
+          autoYear: sevenDay && !periods,
+          inputs: inputsOf(id, inputs),
+          series,
+        });
+  bySig.set(sig, { extras, out });
   return out;
 }
 // 取不到 K 线时给同一个空数组:渲染层按引用判断要不要重灌,每次新建 [] 会让蜡烛图层随每次文档改动 setData([])
@@ -149,14 +201,49 @@ function periodSum(pts: LinePoint[], interval: Interval): LinePoint[] {
   return out;
 }
 
+// 固定日线指标的线在周 / 月线取每期最后一天,结果按「日线数组 + 周期」缓存(理由同 clipFrom)
+const lastOfPeriod = new WeakMap<LinePoint[], { interval: Interval; out: LinePoint[] }>();
+function periodLast(pts: LinePoint[], interval: Interval): LinePoint[] {
+  const hit = lastOfPeriod.get(pts);
+  if (hit?.interval === interval) return hit.out;
+
+  const out = aggregate(pts, interval);
+  lastOfPeriod.set(pts, { interval, out });
+  return out;
+}
+
+// 类别 plot 拆成第 k 类的 0/1 点,按「类别点数组 + k」缓存(理由同 clipFrom)
+const flagged = new WeakMap<LinePoint[], Map<number, LinePoint[]>>();
+function classFlags(pts: LinePoint[], k: number): LinePoint[] {
+  const byK = flagged.get(pts) ?? new Map<number, LinePoint[]>();
+  flagged.set(pts, byK);
+  const hit = byK.get(k);
+  if (hit) return hit;
+
+  const out = pts.map((p) => ({ time: p.time, value: p.value === k ? 1 : 0 }));
+  byK.set(k, out);
+  return out;
+}
+
 /**
  * 整张图的线(含计算图层的第二条腿)都是 7×24 序列(BTC、GPU 租赁价这类周末也有数的):取数时保留周末。
  * 混了工作日序列才去周末 —— 共用一条时间轴,周末点会让工作日序列在周六日留空档;全是 7×24 时去掉反而丢了真实读数
  * (周 / 月线也会从周日收盘变成周五收盘)。只认注册表静态标的 weekends;Yahoo 任意代码要拿到数据才知道,不算
  */
 export function allSevenDay(doc: ChartDoc): boolean {
-  const ids = doc.panes.flatMap((p) => p.layers.flatMap((l) => [l.series, ...(l.calc ? [l.calc.series] : [])]));
+  const ids = doc.panes.flatMap((p) =>
+    p.layers.flatMap((l) => [
+      l.series,
+      ...(l.calc ? [l.calc.series] : []),
+      ...(l.indicator ? seriesInputs(l.indicator.id, l.indicator.inputs).map(([, s]) => s) : []),
+    ]),
+  );
   return ids.length > 0 && ids.every((id) => seriesDef(id)?.weekends);
+}
+
+/** 固定在日线上算的指标(见 indicatorDefs 的 timeframe):源线和序列参数都取不聚合的日线 */
+function dailyIndicator(l: Layer): boolean {
+  return !!l.indicator && INDICATORS[l.indicator.id].timeframe === 'D';
 }
 
 /**
@@ -169,8 +256,9 @@ export function layerRequest(l: Layer, sevenDay = false) {
     series: l.series,
     ...(l.calc && { calc: l.calc }),
     shift: l.shift ?? 0,
-    // 标记图层、成交量柱取不聚合的日线,自己按周期处理(取最大 / 求和),默认的「取每期最后一天」对它们不对
-    ...((isMarkLayer(l) || drawnKind(l) === 'volume') && { daily: true as const }),
+    // 标记图层、成交量柱取不聚合的日线,自己按周期处理(取最大 / 求和),默认的「取每期最后一天」对它们不对;
+    // 固定日线的指标也取日线,算完再按周期取(见 computeLayerData)
+    ...((isMarkLayer(l) || drawnKind(l) === 'volume' || dailyIndicator(l)) && { daily: true as const }),
     // 蜡烛图层多要一份 K 线(按 drawnKind:写了 candle 却画不了的按折线取);按 K 线算的指标(成交量)也要
     ...((drawnKind(l) === 'candle' || (l.indicator && 'fromBars' in INDICATORS[l.indicator.id])) && {
       bars: true as const,
@@ -178,6 +266,26 @@ export function layerRequest(l: Layer, sevenDay = false) {
     // 成交量柱总要周末:周 / 月求和缺了周末两天会少算(日线下再按整张图的口径去掉,见 computeLayerData)
     ...((sevenDay || drawnKind(l) === 'volume') && { weekends: true as const }),
   };
+}
+
+/** 指标的序列参数各要一条请求:跟源线同平移、同日线口径(按参数名排,和 ctx.series 对得上) */
+function inputRequests(l: Layer, sevenDay: boolean): [string, SeriesRequest][] {
+  if (!l.indicator) return [];
+
+  return seriesInputs(l.indicator.id, l.indicator.inputs).map(([k, series]) => [
+    k,
+    {
+      series,
+      shift: l.shift ?? 0,
+      ...(dailyIndicator(l) && { daily: true as const }),
+      ...(sevenDay && { weekends: true as const }),
+    },
+  ]);
+}
+
+/** 一个图层的全部取数请求:自己那条 + 指标的序列参数(取数方发请求、报缺数都按这个) */
+export function layerRequests(l: Layer, sevenDay = false): SeriesRequest[] {
+  return [layerRequest(l, sevenDay), ...inputRequests(l, sevenDay).map(([, r]) => r)];
 }
 
 export function computeLayerData(
@@ -206,7 +314,9 @@ export function computeLayerData(
   const display = (l: Layer, from: string | undefined) => {
     if (drawnKind(l) === 'volume')
       return tint(interval === '1D' ? weekdaysOnly(raw(l), sevenDay) : periodSum(raw(l), interval));
-    if (!isMarkLayer(l)) return raw(l);
+    // 固定日线的指标取的是日线(见 layerRequest),图层本身这一项也按期取末值:和子线、别的线的周期键对齐
+    // (图例顶上的日期、自建 tab 存「贴右边」都按各项末点比)
+    if (!isMarkLayer(l)) return dailyIndicator(l) ? periodLast(raw(l), interval) : raw(l);
     if (drawnKind(l) === 'background' && interval !== '1D') return EMPTY;
     return clipFrom(periodMax(raw(l), interval), from);
   };
@@ -226,10 +336,21 @@ export function computeLayerData(
         })
       : pts;
 
-  // 指标图层:源序列的点照给(图例取不到子线时兜底),每条子线另给一份算好的点
+  // 指标图层:源序列的点照给(图例取不到子线时兜底),每条子线另给一份算好的点。
+  // 固定日线的:按日线算,线在周 / 月线取每期最后一天;背景(类别子线)同普通背景图层,只在日线画
   const plotData = (l: Layer) => {
-    const out = indicatorPoints(l, raw(l), layerBars(l), interval === '1D', sevenDay);
-    return plotsOf(l, sevenDay).map((p, i) => [plotId(l, p), { display: out[i] ?? EMPTY }] as const);
+    const tfDaily = dailyIndicator(l);
+    const series = Object.fromEntries(inputRequests(l, sevenDay).map(([k, r]) => [k, points[requestKey(r)] ?? EMPTY]));
+    const out = indicatorPoints(l, raw(l), layerBars(l), tfDaily || interval === '1D', sevenDay, series);
+
+    return plotsOf(l, sevenDay).flatMap((p, i) => {
+      const pts = out[i] ?? EMPTY;
+      if (p.classes)
+        return p.classes.map(
+          (_, k) => [classPlotId(l, p, k), { display: interval === '1D' ? classFlags(pts, k) : EMPTY }] as const,
+        );
+      return [[plotId(l, p), { display: tfDaily ? periodLast(pts, interval) : pts }] as const];
+    });
   };
 
   return Object.fromEntries(
@@ -266,7 +387,7 @@ export function positiveScale(pane: Pane, scaleId: string, data: Record<string, 
   // 渲染层传的是展开后的格(子线自带数据),编辑器侧栏传的是原格,两边结论要一致
   const values = (l: Layer) =>
     l.indicator
-      ? Object.entries(data).flatMap(([id, d]) => (id.startsWith(`${l.id}#`) ? d.display : []))
+      ? Object.entries(data).flatMap(([id, d]) => (id.startsWith(`${l.id}#`) && !isClassPlotId(id) ? d.display : []))
       : (data[l.id]?.display ?? []);
   // 标记图层挂自己的隐形轴,不在这根轴上
   return pane.layers

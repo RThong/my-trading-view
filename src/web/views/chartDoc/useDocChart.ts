@@ -437,12 +437,13 @@ export function useDocChart(
     const target = docRange || (fit === 'common' ? range : from && to && from < to && { from, to });
     const ts = chart.timeScale();
     const align = () =>
-      target ? ts.setVisibleRange(snapToPeriod(target, interval, allSevenDay(view))) : ts.fitContent();
+      // 周末口径按原文档判:展开后的子线只留源线,指标的序列参数(攻防的进攻腿)丢了,会和取数时的判断不一致
+      target ? ts.setVisibleRange(snapToPeriod(target, interval, allSevenDay(doc))) : ts.fitContent();
     if (ts.width() > 0) {
       pendingAlignRef.current = null;
       align();
     } else pendingAlignRef.current = align;
-  }, [view, data, interval, fit]);
+  }, [doc, view, data, interval, fit]);
 
   // 纵轴显示模式(倒轴 / 对数)与上下留白。放在结构与数据之后:对数要看数据,轴上有 ≤0 的值就按普通坐标画。
   // 内置左右轴每格都在,没声明的也要明确设回默认(轴被回收后再挂上图层,不能沿用旧状态)。
@@ -574,11 +575,12 @@ export function useDocChart(
   }, [doc, data]);
 
   // 背景色带的色块:挂在背景层的 series 上,按标记日整根 K 线宽度画(见 chart/primitives/dayBand)。
-  // 背景层被删 / 换画法重建时旧图元跟着旧 series 没了,重新挂;周 / 月线下背景层没有点,色块自然为空
+  // 背景层被删 / 换画法重建时旧图元跟着旧 series 没了,重新挂;周 / 月线下背景层没有点,色块自然为空。
+  // 读展开后的文档:指标的背景类 plot(攻防慢线 / 快线)展开成类别子线后才是背景层(见 layerPoints 的 expandLayer)
   const bandsRef = useRef(new Map<string, { s: ISeriesApi<SeriesType>; prim: DayBandPrimitive }>());
   useEffect(() => {
     const bands = bandsRef.current;
-    const wanted = doc.panes.flatMap((p) => p.layers).filter((l) => drawnKind(l) === 'background');
+    const wanted = view.panes.flatMap((p) => p.layers).filter((l) => drawnKind(l) === 'background');
     const wantedIds = new Set(wanted.map((l) => l.id));
     [...bands].forEach(([id, b]) => {
       const live = seriesRef.current.get(id) === b.s;
@@ -599,7 +601,7 @@ export function useDocChart(
       const r = l.render?.kind === 'background' ? l.render : undefined;
       b.prim.setData(times, withAlpha(l.color, r?.opacity ?? BACKGROUND_ALPHA), !!r?.strip);
     });
-  }, [doc, data]);
+  }, [view, data]);
 
   // 箭头标记:同一格的标记图层合起来,挂在这格第一条非标记图层(价格线 / 蜡烛)的 series 上(lw 的 series markers 跟着 K 线走)。
   // 宿主 series 重建了就连插件一起重挂。autoScale 关掉:开着时插件给纵轴上下各留约 30~50px 放三角,

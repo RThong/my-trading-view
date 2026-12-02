@@ -1,7 +1,13 @@
 // 图表编辑器的状态模型:整张图 = 一份带版本号的 JSON(图 → 格 → 纵轴 → 图层)。
 // 这份结构是标准 —— 以后旧图表往它上面映射,不是它迁就旧代码。图层只存序列 id,不存数据。
 // 本文件全是纯函数:编辑操作返回新文档,并经 normalize 保证不变式。
-import { INDICATOR_IDS, INDICATORS, type IndicatorId } from '../../chart/indicatorDefs';
+import {
+  INDICATORS,
+  isNumberInput,
+  type IndicatorId,
+  type InputSpec,
+  type InputValue,
+} from '../../chart/indicatorDefs';
 import { LINE_DASH, type LineDash } from '../../chart/drawings';
 import { withAlpha } from '../../chart/palette';
 import { canVolume } from './registry';
@@ -85,10 +91,11 @@ export type CalcOp = '-' | '/';
 export type Calc = { op: CalcOp; series: string; fill?: true };
 
 /**
- * 指标:本图层画的不是 series 本身,而是对它算的指标(EMA 一组、布林带、MACD、RSI;计算见 chart/indicatorDefs)。
- * 同 TradingView 布局里的指标实例:只存 id + 参数,不存代码、不存算出来的数。periods 只给 EMA / RSI(缺省用默认那组)
+ * 指标:本图层画的不是 series 本身,而是对它算的指标(EMA 一组、布林带、MACD、RSI、攻防;计算见 chart/indicatorDefs)。
+ * 同 TradingView 布局里的指标实例:只存 id + 参数,不存代码、不存算出来的数。
+ * periods 只给 EMA / RSI(缺省用默认那组);inputs 只存改过的参数(按指标的 schema 校验)
  */
-export type Indicator = { id: IndicatorId; periods?: number[] };
+export type Indicator = { id: IndicatorId; periods?: number[]; inputs?: Record<string, InputValue> };
 
 /** 画线的锚点:日期 + 所属图层那条序列的数值。不存第几根 K 线:换周 / 月线下标就变了,线会跑位 */
 export type DrawingPoint = { time: string; value: number };
@@ -975,19 +982,44 @@ function isCalc(x: unknown): x is Calc {
   );
 }
 
-// 周期:1~1000 的整数,1~10 个、不重复(重复会展开出同 id 的两条子线);布林带 / MACD 参数固定,不收 periods
+// 周期:1~1000 的整数,1~10 个、不重复(重复会展开出同 id 的两条子线);布林带 / MACD 参数固定,不收 periods。
+// 参数这里不拦:整个字段写坏(不是对象)或逐项不合 schema,都在 canonicalLayer 里丢掉回默认(同留白 / 坏画线,不整张拒收)
 function isIndicator(x: unknown): x is Indicator {
-  if (!isObj(x) || !INDICATOR_IDS.includes(x.id as IndicatorId)) return false;
-  if (x.periods === undefined) return true;
+  if (!isObj(x) || typeof x.id !== 'string' || !Object.hasOwn(INDICATORS, x.id)) return false;
+  const def = INDICATORS[x.id as IndicatorId];
 
+  return x.periods === undefined || isPeriods(def.periods, x.periods);
+}
+
+function isPeriods(defaults: number[] | undefined, x: unknown): boolean {
   return (
-    !!INDICATORS[x.id as IndicatorId].periods &&
-    Array.isArray(x.periods) &&
-    x.periods.length > 0 &&
-    x.periods.length <= 10 &&
-    x.periods.every((n) => isInt(n, 1, 1000)) &&
-    new Set(x.periods).size === x.periods.length
+    !!defaults &&
+    Array.isArray(x) &&
+    x.length > 0 &&
+    x.length <= 10 &&
+    x.every((n) => isInt(n, 1, 1000)) &&
+    new Set(x).size === x.length
   );
+}
+
+/**
+ * 参数逐项过 schema:未定义的键(Object.hasOwn,原型链上的 toString 之类不算)、越界 / 类型错的值、坏序列 id 丢掉回默认;
+ * 全丢光返回 undefined(不带 inputs 字段)。以后收窄参数范围,旧存档照样能开
+ */
+function validInputs(id: IndicatorId, x: Record<string, unknown>): Record<string, InputValue> | undefined {
+  const spec: Record<string, InputSpec> = INDICATORS[id].inputs ?? {};
+  const kept = Object.entries(x).filter(
+    ([k, v]) => Object.hasOwn(spec, k) && (spec[k].kind === 'series' ? isSeriesId(v) : isNumberInput(spec[k], v)),
+  );
+
+  return kept.length ? (Object.fromEntries(kept) as Record<string, InputValue>) : undefined;
+}
+
+/** 规范化后的 inputs 字段:有合法的才带 */
+function withInputs(ind: Indicator): { inputs?: Record<string, InputValue> } {
+  // 类型上是对象,但 JSON 里可能是 null / 数组 / 字符串(isIndicator 不拦)
+  const inputs = isObj(ind.inputs) ? validInputs(ind.id, ind.inputs) : undefined;
+  return inputs ? { inputs } : {};
 }
 
 function isPoint(x: unknown): x is DrawingPoint {
@@ -1153,7 +1185,13 @@ function canonicalLayer(l: Layer): Layer {
     ...(l.refLines ? { refLines: l.refLines.map(canonicalRefLine) } : {}),
     ...(l.percentile ? { percentile: canonicalPercentile(l.percentile) } : {}),
     ...(l.indicator
-      ? { indicator: { id: l.indicator.id, ...(l.indicator.periods && { periods: [...l.indicator.periods] }) } }
+      ? {
+          indicator: {
+            id: l.indicator.id,
+            ...(l.indicator.periods && { periods: [...l.indicator.periods] }),
+            ...withInputs(l.indicator),
+          },
+        }
       : {}),
     // 改成标记图层(setLayerRender 换成竖线 / 色带)时画线跟着丢:留着的话存档下次校验不过,整张图都载不回来
     ...(l.drawings?.length && !isMarkLayer(l) ? { drawings: l.drawings.map(canonicalDrawing) } : {}),

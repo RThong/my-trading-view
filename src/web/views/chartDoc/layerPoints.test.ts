@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { BAND_CALM, BAND_RISK, SIGNED_DOWN, SIGNED_UP, VOLUME_ALPHA, withAlpha } from '../../chart/palette';
-import { aggregateBars } from '../../chart/core';
+import { aggregate, aggregateBars, isWeekend } from '../../chart/core';
+import { attackDefenseSeries } from '../../../shared/calc/attackDefense';
 import { canAddIndicator, canOwnDrawings, normalBand, type ChartDoc, type Layer, type Pane } from './chartDoc';
 import {
   allSevenDay,
@@ -9,6 +10,7 @@ import {
   expandIndicators,
   layerMarks,
   layerRequest,
+  layerRequests,
   type LayerData,
 } from './layerPoints';
 import { layerLabel } from './layerLabel';
@@ -343,4 +345,127 @@ test('成交量指标:按 K 线的量画、涨跌上色,周线按期求和;子�
     { time: '2026-11-03', value: 50, color: withAlpha(SIGNED_DOWN, VOLUME_ALPHA) },
   ]);
   expect(aggregateBars(daily, '1W')[0].volume).toBe(150);
+});
+
+describe('攻防指标(序列参数 + 固定日线 + 类别背景)', () => {
+  const ad = pane([{ series: 'XLP', indicator: { id: 'attackDefense' } }]);
+  const doc: ChartDoc = { v: 1, panes: [ad] };
+  const l = ad.layers[0];
+  const days = Array.from({ length: 90 }, (_, i) =>
+    new Date(Date.UTC(2026, 0, 5 + i)).toISOString().slice(0, 10),
+  ).filter((d) => !isWeekend(d));
+  const xlp = days.map((time, i) => ({ time, value: 80 + 12 * Math.sin(i / 6) }));
+  const qqq = days.map((time) => ({ time, value: 500 }));
+  const [srcReq, offReq] = layerRequests(l);
+  const points = { [requestKey(srcReq)]: xlp, [requestKey(offReq)]: qqq };
+
+  test('请求:源线 + 进攻腿各一条,都取日线、同平移', () => {
+    expect(layerRequests(l)).toEqual([
+      { series: 'XLP', shift: 0, daily: true },
+      { series: 'qqq', shift: 0, daily: true },
+    ]);
+    const shifted = { ...l, shift: 5, indicator: { id: 'attackDefense' as const, inputs: { off: 'SPY' } } };
+    expect(layerRequests(shifted)[1]).toEqual({ series: 'SPY', shift: 5, daily: true });
+    // 普通图层照旧只有一条
+    expect(layerRequests({ ...l, indicator: undefined })).toEqual([layerRequest({ ...l, indicator: undefined })]);
+  });
+
+  test('展开:两条线 + 背景按类拆成 0/1 子线(细带在前、压在慢线背景上面)', () => {
+    const view = expandIndicators(doc).panes[0].layers;
+    expect(view.map((x) => x.id)).toEqual([
+      'l1#ratio',
+      'l1#ma',
+      'l1#fast:0',
+      'l1#fast:1',
+      'l1#slow:0',
+      'l1#slow:1',
+      'l1#slow:2',
+      'l1#slow:3',
+    ]);
+    expect(view[2].render).toEqual({ kind: 'background', opacity: 0.9, strip: true });
+    expect(view[4].render).toEqual({ kind: 'background', opacity: 0.35 });
+  });
+
+  test('日线:类别子线是 0/1、同一天只有一类亮;周 / 月线:背景为空,线 = 日线结果按期取最后一天', () => {
+    const daily = computeLayerData(doc, points, '1D');
+    expect(daily['l1#ratio'].display).toHaveLength(days.length);
+    const lit = (id: string) => daily[id].display.filter((p) => p.value === 1).map((p) => p.time);
+    const slow = ['l1#slow:0', 'l1#slow:1', 'l1#slow:2', 'l1#slow:3'].flatMap(lit);
+    expect(slow.length).toBeGreaterThan(0);
+    expect(new Set(slow).size).toBe(slow.length);
+    // 值域只能是 0/1:背景按「非 0 就染色」画,错出个 2 会多染
+    const classIds = Object.keys(daily).filter((id) => id.includes(':'));
+    expect(classIds).toHaveLength(6);
+    classIds.forEach((id) => {
+      expect(daily[id].display.every((p) => p.value === 0 || p.value === 1)).toBe(true);
+    });
+    // 六条子线亮的日子与服务端算法(shared/calc/attackDefense)逐条相同
+    const ref = attackDefenseSeries(
+      xlp.map((p) => ({ date: p.time, value: p.value })),
+      qqq.map((p) => ({ date: p.time, value: p.value })),
+    );
+    const onDays = (rows: { date: string; value: number }[]) => rows.filter((r) => r.value === 1).map((r) => r.date);
+    expect(lit('l1#fast:0')).toEqual(onDays(ref.fastDefense));
+    expect(lit('l1#fast:1')).toEqual(onDays(ref.fastOffense));
+    expect(lit('l1#slow:0')).toEqual(onDays(ref.zigDefense));
+    expect(lit('l1#slow:1')).toEqual(onDays(ref.zigOffense));
+    expect(lit('l1#slow:2')).toEqual(onDays(ref.zigDefensePending));
+    expect(lit('l1#slow:3')).toEqual(onDays(ref.zigOffensePending));
+
+    // 逐点比整条:日期键是周 / 月键、值是该期最后一天的(均线也是日线 20 日均线取末值,不是 20 周均线)
+    (['1W', '1M'] as const).forEach((iv) => {
+      const agg = computeLayerData(doc, points, iv);
+      expect(agg['l1#slow:0'].display).toEqual([]);
+      expect(agg['l1#fast:0'].display).toEqual([]);
+      expect(agg['l1#ratio'].display).toEqual(aggregate(daily['l1#ratio'].display, iv));
+      expect(agg['l1#ma'].display).toEqual(aggregate(daily['l1#ma'].display, iv));
+      expect(agg['l1#ma'].display.length).toBeGreaterThan(1);
+      // 图层本身这一项(图例兜底、末日比较用)也是周期键,不能留着日线日期
+      expect(agg.l1.display).toEqual(aggregate(xlp, iv));
+    });
+  });
+
+  test('同一份数据重算两次,子线拿到同一个数组(渲染层按引用判断,不白灌)', () => {
+    const a = computeLayerData(doc, points, '1W');
+    const b = computeLayerData({ ...doc }, points, '1W');
+    expect(b['l1#ratio'].display).toBe(a['l1#ratio'].display);
+    const c = computeLayerData(doc, points, '1D');
+    const d = computeLayerData({ ...doc }, points, '1D');
+    expect(d['l1#slow:0'].display).toBe(c['l1#slow:0'].display);
+  });
+
+  test('源线数组不变时,换了进攻腿的数组或改了参数都要重算', () => {
+    const base = computeLayerData(doc, points, '1D');
+    // 进攻腿翻倍:比值减半
+    const offDoubled = { ...points, [requestKey(offReq)]: qqq.map((p) => ({ ...p, value: p.value * 2 })) };
+    const swapped = computeLayerData(doc, offDoubled, '1D');
+    expect(swapped['l1#ratio'].display).not.toBe(base['l1#ratio'].display);
+    expect(swapped['l1#ratio'].display[0].value).toBeCloseTo(base['l1#ratio'].display[0].value / 2, 12);
+    // 均线周期 20 → 10:均线多出 10 个点
+    const ma10: ChartDoc = {
+      v: 1,
+      panes: [{ ...ad, layers: [{ ...l, indicator: { id: 'attackDefense', inputs: { ma: 10 } } }] }],
+    };
+    const changed = computeLayerData(ma10, points, '1D');
+    expect(changed['l1#ma'].display).toHaveLength(base['l1#ma'].display.length + 10);
+  });
+
+  test('positiveScale:类别子线的 0 不挡对数轴;图层 id 自带冒号时普通子线照查', () => {
+    const d = {
+      'l1#ratio': { display: [{ time: '2026-01-05', value: 0.2 }] },
+      'l1#slow:0': { display: [{ time: '2026-01-05', value: 0 }] },
+    };
+    expect(positiveScale(ad, 'right', d)).toBe(true);
+    // parseChartDoc 允许图层 id 带冒号(手写 / 导入的 JSON):只看最后一个 # 之后,l:1#hist 不是类别子线
+    const colon = pane([{ id: 'l:1', series: 'SPY', indicator: { id: 'macd' } }]);
+    const neg = { 'l:1#hist': { display: [{ time: '2026-01-05', value: -3 }] } };
+    expect(positiveScale(colon, 'right', neg)).toBe(false);
+  });
+
+  test('allSevenDay:序列参数也算进来', () => {
+    const btc = pane([{ series: 'btc', indicator: { id: 'attackDefense', inputs: { off: 'btc' } } }]);
+    expect(allSevenDay({ v: 1, panes: [btc] })).toBe(true);
+    const mixed = pane([{ series: 'btc', indicator: { id: 'attackDefense' } }]);
+    expect(allSevenDay({ v: 1, panes: [mixed] })).toBe(false);
+  });
 });

@@ -421,11 +421,16 @@ function CalcRow({
   );
 }
 
-// 指标的周期(EMA / RSI):逗号分隔,失焦或回车生效;清空 = 回到默认那组。布林带 / MACD 参数固定,只给说明
+// 指标的周期(EMA / RSI):逗号分隔,失焦或回车生效;清空 = 回到默认那组。布林带 / MACD 参数固定,只给说明;
+// 有参数 schema 的(攻防)参数能在 JSON 里改,设置面板还没做
 function PeriodsRow({ layer, sevenDay, actions }: { layer: Layer; sevenDay: boolean; actions: CardActions }) {
   const { id, periods } = layer.indicator!;
   const shown = periodsOf(id, periods, sevenDay).join(', ');
   const [draft, setDraft] = useState<string | null>(null);
+  if (INDICATORS[id].inputs)
+    return (
+      <p className="text-neutral-500">{INDICATORS[id].label}:参数设置面板尚未提供(可在「查看 JSON」里改 inputs)</p>
+    );
   if (!INDICATORS[id].periods) return <p className="text-neutral-500">{INDICATORS[id].label}:参数固定</p>;
 
   const commit = () => {

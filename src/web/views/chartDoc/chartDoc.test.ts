@@ -681,6 +681,41 @@ describe('指标图层', () => {
     expect(parseChartDoc(markWithInd)).toBeNull();
   });
 
+  // 同留白 / 坏画线:不合法的参数只丢那一项(回默认),不整张拒收 —— 以后收窄参数范围,旧存档(自建 tab 在 localStorage)照样能开
+  test('JSON 校验:指标参数逐项过 schema,不合法的丢掉回默认;往返不变', () => {
+    const withInd = (indicator: unknown) => ({
+      v: 1,
+      panes: [
+        {
+          id: 'p1',
+          stretch: 1,
+          scales: sc,
+          layers: [{ id: 'l1', series: 'XLP', scale: 'right', color: '#3987e5', indicator }],
+        },
+      ],
+    });
+    const ok = withInd({ id: 'attackDefense', inputs: { ma: 30, off: 'SPY' } });
+    expect(JSON.stringify(parseChartDoc(JSON.parse(JSON.stringify(ok))))).toBe(JSON.stringify(ok));
+    const parsed = (indicator: unknown) => parseChartDoc(withInd(indicator))?.panes[0].layers[0].indicator;
+    expect(parsed({ id: 'attackDefense' })).toEqual({ id: 'attackDefense' });
+    // 未定义的键、越界、类型错、坏序列 id:只丢那一项,其余照留;全丢光就不带 inputs
+    expect(parsed({ id: 'attackDefense', inputs: { foo: 1, swing: 0.2 } })).toEqual({
+      id: 'attackDefense',
+      inputs: { swing: 0.2 },
+    });
+    expect(parsed({ id: 'attackDefense', inputs: { ma: 1 } })).toEqual({ id: 'attackDefense' });
+    expect(parsed({ id: 'attackDefense', inputs: { ma: '30' } })).toEqual({ id: 'attackDefense' });
+    expect(parsed({ id: 'attackDefense', inputs: { off: 'a|b' } })).toEqual({ id: 'attackDefense' });
+    expect(parsed({ id: 'attackDefense', inputs: {} })).toEqual({ id: 'attackDefense' });
+    // 原型链上的键不算定义过;没有参数 schema 的指标,inputs 整个丢掉
+    expect(parsed({ id: 'attackDefense', inputs: { toString: 1 } })).toEqual({ id: 'attackDefense' });
+    expect(parsed({ id: 'ema', inputs: { ma: 30 } })).toEqual({ id: 'ema' });
+    // 整个字段写坏(不是对象)也只丢 inputs,图照常载入
+    [3, null, [1], 'x'].forEach((inputs) => {
+      expect(parsed({ id: 'attackDefense', inputs })).toEqual({ id: 'attackDefense' });
+    });
+  });
+
   test('改周期:非法的(重复)不改', () => {
     const doc = addIndicator(base, 'l1', 'ema');
     const id = doc.panes[0].layers[1].id;

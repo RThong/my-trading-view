@@ -20,7 +20,7 @@ import { allDrawings, type ChartDoc, EMPTY_DOC, parseChartDoc } from '../../view
 import { DrawingBar, DrawingToolbar } from './components/DrawingToolbar';
 import { InlineTextEditor } from './components/InlineTextEditor';
 import { EmptyState } from './components/EmptyState';
-import { allSevenDay, layerRequest, useLayerData } from '../../views/chartDoc/layerPoints';
+import { allSevenDay, layerRequests, useLayerData } from '../../views/chartDoc/layerPoints';
 import { LayerList } from './components/LayerList';
 import { Legend } from '../../views/chartDoc/Legend';
 import { SeriesPicker } from './components/SeriesPicker';
@@ -56,7 +56,10 @@ export function ChartEditorPage({ interval, store }: { interval: Interval; store
 
   const seriesLayers = doc.panes.flatMap((p) => p.layers);
   const sevenDay = allSevenDay(doc);
-  const requests = [...seriesLayers.map((l) => layerRequest(l, sevenDay)), ...pairRequests(resolvePair(doc, pair))];
+  const requests = [
+    ...seriesLayers.flatMap((l) => layerRequests(l, sevenDay)),
+    ...pairRequests(resolvePair(doc, pair)),
+  ];
   const { points, bars, isLoading, error, missing } = useSeriesData(requests, interval);
   const data = useLayerData(doc, points, interval, bars);
   const { chartRef, seriesRef } = useDocChart(containerRef, doc, data, {
