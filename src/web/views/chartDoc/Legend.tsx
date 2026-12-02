@@ -224,7 +224,7 @@ function IndicatorRow({ doc, data, hoverTime, onHidden, onPlotHidden, layer: l, 
       <LayerTags pane={pane} layer={l} data={data} />
       {info}
       {plots
-        .filter((p) => !p.classes && !off.has(p.key))
+        .filter((p) => !p.classes && p.kind !== 'markers' && !off.has(p.key))
         .map((p) => {
           const v = asOfPoint(data[plotId(l, p)]?.display, hoverTime)?.value;
           // 没数(如周线下的 365 年线)不占位
@@ -234,15 +234,15 @@ function IndicatorRow({ doc, data, hoverTime, onHidden, onPlotHidden, layer: l, 
             </span>
           );
         })}
-      {/* 背景类 plot(攻防的快线 / 慢线)没有读数:给个名字,点一下单独显隐(固定面板没有图层卡片,只能在这里切) */}
+      {/* 背景和箭头(攻防的快线 / 慢线,轮动阶段的分型 / 当时 / 最终…)没有读数:给个名字,点一下单独显隐(固定面板没有图层卡片,只能在这里切) */}
       {plots
-        .filter((p) => p.classes)
+        .filter((p) => p.classes || p.kind === 'markers')
         .map((p) => (
           <button
             key={p.key}
             type="button"
             onClick={() => onPlotHidden(l.id, p.key, !off.has(p.key))}
-            title={off.has(p.key) ? `显示${p.title}背景` : `隐藏${p.title}背景`}
+            title={off.has(p.key) ? `显示${p.title}` : `隐藏${p.title}`}
             className={off.has(p.key) ? 'text-neutral-600 line-through' : 'text-neutral-400 hover:text-neutral-200'}
           >
             {p.title}

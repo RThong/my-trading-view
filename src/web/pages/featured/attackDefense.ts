@@ -1,41 +1,7 @@
-// 「特色指标 · 攻防」tab:上 QQQ 蜡烛 + XLP 收盘线,下 XLP / QQQ 比值 + 慢线背景(ZigZag 攻防 regime)+ 快线底部细带。
-// 上格序列由服务端算好(shared/calc/rotationPhase);下格是一个指标图层(shared/indicators/attackDefense)。与图表编辑器同一格式。
+// 「特色指标 · 攻防」tab:上 QQQ 蜡烛 + XLP 收盘线 + 轮动阶段标注,下 XLP / QQQ 比值 + 慢线背景(ZigZag 攻防 regime)+ 快线底部细带。
+// 上下格的标注各是一个指标图层(shared/indicators/rotationPhase、attackDefense)。与图表编辑器同一格式。
 import { FAST_BAND, FAST_MA, SWING_PCT } from '../../../shared/indicators/attackDefense';
-import { ROTATION_LABELS } from '../../../shared/calc/rotationPhase';
-import type { ChartDoc, Layer } from '../../views/chartDoc/chartDoc';
-
-// 底部细带用近实色,和半透明背景分得开
-const STRIP = 0.9;
-
-function band(id: string, series: string, title: string, color: string, opacity: number, strip?: true): Layer {
-  return { id, series, scale: 'right', color, title, render: { kind: 'background', opacity, ...(strip && { strip }) } };
-}
-
-// 上格的轮动阶段标注(高切低 → 通杀 → 见底,见 shared/calc/rotationPhase)。两层阶段分开放、不叠色:
-// 整格背景 = 最终阶段(事后倒推到极值日);底部细带 = 当时每天收盘时的状态(回测「那天屏幕上是什么」)。箭头只留当时的
-function tri(
-  id: string,
-  series: string,
-  title: string,
-  color: string,
-  shape: 'up' | 'down',
-  text?: Record<string, string>,
-): Layer {
-  return { id, series, scale: 'right', color, title, render: { kind: 'markers', shape, ...(text && { text }) } };
-}
-const ROTATION: Layer[] = [
-  tri('rp8', 'rpLabel', '分型', '#737373', 'down', ROTATION_LABELS),
-  // 当时能出手的那天:每一波恐慌里 A 第一次出现在屏幕上的日子(磨底型要等下一周周线背离确认)
-  tri('rp16', 'rpAction', '买点确认', '#0284c7', 'up', { '1': '确认' }),
-  // 只在实时恐慌期间出现:这一波 VIX ≥ 30 还没结束,QQQ 再创新低它就挪过去
-  tri('rp11', 'rpLowACandidate', 'A 候选', '#86efac', 'up', { '1': 'A 候选' }),
-  // 细带排在背景前面(同格里排前面的画在上层),否则半透明背景盖上去混色
-  band('rp17', 'rpNowRotate', '当时:高切低', '#f59e0b', STRIP, true),
-  band('rp18', 'rpNowKill', '当时:通杀', '#ef4444', STRIP, true),
-  band('rp19', 'rpNowBottom', '当时:见底', '#16a34a', STRIP, true),
-  band('rp9', 'rpRotate', '最终:高切低', '#f59e0b', 0.15),
-  band('rp10', 'rpKill', '最终:通杀', '#ef4444', 0.15),
-];
+import type { ChartDoc } from '../../views/chartDoc/chartDoc';
 
 export const ATTACK_DEFENSE: ChartDoc = {
   v: 1,
@@ -50,7 +16,16 @@ export const ATTACK_DEFENSE: ChartDoc = {
       layers: [
         { id: 'l1', series: 'qqq', scale: 'right', color: '#38bdf8', title: 'QQQ', render: { kind: 'candle' } },
         { id: 'l4', series: 'XLP', scale: 'left', color: '#a78bfa', title: 'XLP' },
-        ...ROTATION,
+        // 一个指标出分型 / 确认 / A 候选箭头、当时细带、最终背景(定义与配色见 shared/indicators/rotationPhase)。
+        // 服务端那 8 条 rp* 序列仍照发(见 docs/pine-like-indicators.md §5),这里不再读
+        {
+          id: 'l5',
+          series: 'qqq',
+          scale: 'right',
+          color: '#737373',
+          title: '轮动阶段',
+          indicator: { id: 'rotationPhase' },
+        },
       ],
       desc: [
         '定义:QQQ(纳指 100 ETF,进攻)蜡烛,右轴;XLP(必需消费 ETF,防守)收盘价,紫线,左轴。',
@@ -64,6 +39,7 @@ export const ATTACK_DEFENSE: ChartDoc = {
         '↑ 蓝「确认」= 当时能出手的那天:每一波恐慌里第一次出现阶段低点的日子(磨底型要等周线背离确认,比低点晚一两周)。',
         '↑ 淡绿「A 候选」只在实时恐慌期间出现:这一波 VIX ≥ 30 还没结束,低点还会往下挪。',
         '顶上 ↓ 旁的字是分型:第一阶段 VIX 曾 ≥ 30 = 磨底型(第一次见底常是反弹,要等周线背离、分批),否则 V 形(确认基本就是底)。',
+        '以下阈值是默认参数;「在编辑器中打开」后改了参数,以轮动阶段卡片的参数面板为准。',
         '规则:高切低 = QQQ 距 250 日高点 ≤ −5%、XLP 距 60 日高点 ≥ −2%、XLP 60 日涨 ≥ 2%、XLP/QQQ 60 日涨 ≥ 10%;',
         'XLP 高点只在 QQQ 第一次 EMA20 下穿 EMA50 之后找;通杀 = XLP 从高点回撤 ≥ 5% 且 VIX ≥ 25;见底 = 低点后 QQQ 反弹 ≥ 10% 且 VIX < 25。',
         '阶段低点 = 一波 VIX ≥ 30 的恐慌里 QQQ 最低那天;磨底型还要这一波里出现过周线底背离(周线 RSI6 跌破 30 后拐头,和上一个超卖拐点比价更低、RSI6 高 ≥ 2 或 MACD 更高,下一周拐头确认)。',

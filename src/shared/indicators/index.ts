@@ -7,6 +7,7 @@ import { ATTACK_DEFENSE } from './attackDefense';
 import { BB } from './bb';
 import { EMA, YEAR_EMA } from './ema';
 import { MACD } from './macd';
+import { ROTATION_PHASE } from './rotationPhase';
 import { RSI } from './rsi';
 import { list, type BarsDef, type CloseDef, type InputSpec, type Inputs } from './types';
 import { VOLUME } from './volume';
@@ -23,10 +24,11 @@ export type {
   PlotSpec,
 } from './types';
 
-export type IndicatorId = 'ema' | 'bb' | 'macd' | 'rsi' | 'volume' | 'attackDefense';
+export type IndicatorId = 'ema' | 'bb' | 'macd' | 'rsi' | 'volume' | 'attackDefense' | 'rotationPhase';
 /**
  * 编辑器「加指标」菜单列的(JSON 校验认 INDICATORS 的全部键)。攻防不进:快线按均线 ×(1 ± 带宽)判、ZigZag 按百分比反转,
- * 都要比值为正;对穿 0 的线(VRP、利差)加会出假信号。只在固定面板用,「在编辑器中打开」后照样能改参数
+ * 都要比值为正;对穿 0 的线(VRP、利差)加会出假信号。轮动阶段也不进:规则围着 QQQ / VIX / HY 写死,加在别的线上没意义。
+ * 两个都只在固定面板用,「在编辑器中打开」后照样能改参数
  */
 export const INDICATOR_IDS: readonly IndicatorId[] = ['ema', 'bb', 'macd', 'rsi', 'volume'];
 
@@ -36,6 +38,7 @@ export const INDICATORS: Record<Exclude<IndicatorId, 'volume'>, CloseDef> & Reco
   macd: MACD,
   rsi: RSI,
   attackDefense: ATTACK_DEFENSE,
+  rotationPhase: ROTATION_PHASE,
   volume: VOLUME,
 };
 

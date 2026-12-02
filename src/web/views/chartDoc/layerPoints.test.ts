@@ -11,6 +11,8 @@ import {
   layerMarks,
   layerRequest,
   layerRequests,
+  markerHost,
+  plotDisplay,
   plotSpecOf,
   type LayerData,
 } from './layerPoints';
@@ -503,4 +505,70 @@ describe('攻防指标(序列参数 + 固定日线 + 类别背景)', () => {
     const mixed = pane([{ series: 'btc', indicator: { id: 'attackDefense' } }]);
     expect(allSevenDay({ v: 1, panes: [mixed] })).toBe(false);
   });
+});
+
+describe('轮动阶段(箭头标记子线)', () => {
+  const rp = pane([{ series: 'qqq', indicator: { id: 'rotationPhase' } }]);
+  const doc: ChartDoc = { v: 1, panes: [rp] };
+
+  test('展开:箭头子线是 markers 画法(形状 / 文字跟着),背景照旧拆类', () => {
+    const view = expandIndicators(doc).panes[0].layers;
+    expect(view.find((x) => x.id === 'l1#label')?.render).toMatchObject({ kind: 'markers', shape: 'down' });
+    expect(view.find((x) => x.id === 'l1#action')?.render).toEqual({
+      kind: 'markers',
+      shape: 'up',
+      text: { '1': '确认' },
+    });
+    expect(view.filter((x) => x.id.startsWith('l1#now:')).map((x) => x.render?.kind)).toEqual([
+      'background',
+      'background',
+      'background',
+    ]);
+    expect(view.map((x) => x.id)).toContain('l1#finalKill:0');
+  });
+
+  test('请求:源线 + XLP / VIX / HY 三条序列参数,都取日线', () => {
+    expect(layerRequests(rp.layers[0]).map((r) => [r.series, r.daily])).toEqual([
+      ['qqq', true],
+      ['XLP', true],
+      ['vix', true],
+      ['hyOas', true],
+    ]);
+  });
+});
+
+test('plotDisplay:箭头在周 / 月线按期取最大(同一周先 4 后 1 留 4),日线原样;线按期取末值', () => {
+  const marker = { key: 'm', title: '', color: '#000000', kind: 'markers' as const, shape: 'down' as const };
+  const line = { key: 'x', title: '', color: '#000000', kind: 'line' as const };
+  // 2026-01-05 周一、01-07 周三;02-03 是下个月
+  const pts = [
+    { time: '2026-01-05', value: 4 },
+    { time: '2026-01-07', value: 1 },
+    { time: '2026-02-03', value: 2 },
+  ];
+  expect(plotDisplay(marker, pts, '1D', true)).toBe(pts);
+  expect(plotDisplay(marker, pts, '1W', true).map((p) => p.value)).toEqual([4, 2]);
+  expect(plotDisplay(marker, pts, '1M', true).map((p) => p.value)).toEqual([4, 2]);
+  expect(plotDisplay(line, pts, '1W', true).map((p) => p.value)).toEqual([1, 2]);
+  expect(plotDisplay(line, pts, '1W', false)).toBe(pts);
+});
+
+test('markerHost:箭头挂在 K 线上;没有 K 线挂第一条普通线;不挂指标子线(成交量在隐形轴上,箭头会挤到格子底部)', () => {
+  const ema = expandIndicators({ v: 1, panes: [pane([{ series: 'qqq', indicator: { id: 'ema' } }])] }).panes[0].layers;
+  const vol = { id: 'v#vol', series: 'qqq', scale: 'v#vol', color: '#000000', render: { kind: 'volume' as const } };
+  const candle = { id: 'c', series: 'qqq', scale: 'right', color: '#000000', render: { kind: 'candle' as const } };
+  const line = { id: 'x', series: 'XLP', scale: 'left', color: '#000000' };
+  const arrow = {
+    id: 'm',
+    series: 'qqq',
+    scale: 'right',
+    color: '#000000',
+    render: { kind: 'markers' as const, shape: 'up' as const },
+  };
+  // 编辑器里把 EMA、成交量拖到蜡烛前面
+  expect(markerHost([arrow, vol, ...ema, line, candle])?.id).toBe('c');
+  expect(markerHost([arrow, vol, ...ema, line])?.id).toBe('x');
+  // 只有指标子线的格子:兜底挂第一条非标记、非成交量的
+  expect(markerHost([arrow, vol, ...ema])?.id).toBe(ema[0].id);
+  expect(markerHost([arrow])).toBeUndefined();
 });

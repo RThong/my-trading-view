@@ -125,7 +125,7 @@ export const REGIME_SERIES = [
   'adZigOffensePending',
   'adFastDefense',
   'adFastOffense',
-  // 高切低 → 通杀 → 见底(攻防上格的阶段标注,见 shared/calc/rotationPhase):最终阶段底色两条、当时状态细带三条(0/1)、买点确认与 A 候选箭头、分型标签
+  // 高切低 → 通杀 → 见底(攻防上格的阶段标注,见 shared/indicators/rotationPhase):最终阶段底色两条、当时状态细带三条(0/1)、买点确认与 A 候选箭头、分型标签
   'rpRotate',
   'rpKill',
   'rpNowRotate',

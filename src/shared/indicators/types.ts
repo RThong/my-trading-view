@@ -26,11 +26,16 @@ export type PlotSpec = {
   title: string;
   color: string;
   /** volume = 成交量柱:挂自己的隐形轴、只占格子底部一条(同 TradingView 的 Volume),画在线和蜡烛下面。
-   *  background = 背景色带:点值是 classes 下标,渲染时按类拆成几条 0/1 背景子线(见 web 的 layerPoints.expandLayer) */
-  kind: 'line' | 'signed' | 'volume' | 'background';
+   *  background = 背景色带:点值是 classes 下标,渲染时按类拆成几条 0/1 背景子线(见 web 的 layerPoints.expandLayer)。
+   *  markers = 箭头标记(同 Pine plotshape):点值经 text 查成文字;周 / 月线按期取最大(同标记图层) */
+  kind: 'line' | 'signed' | 'volume' | 'background' | 'markers';
   fillTo?: { key: string; color: string };
   /** 挂在这条上的水平参考线(RSI 30/50/70):一组只挂一条,挂多条会在同一格重复画 */
   refLines?: { price: number; title: string }[];
+  /** markers:箭头朝向(up 画在 K 线下方朝上、down 画在上方朝下,同 render.markers) */
+  shape?: 'up' | 'down';
+  /** markers:值 → 文字(同 render.markers.text) */
+  text?: Record<string, string>;
   /** background 的各类 */
   classes?: PlotClass[];
   /** background:只画底部细带(同 render.background.strip) */

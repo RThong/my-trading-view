@@ -57,6 +57,7 @@ import {
   positiveScale,
   expandIndicators,
   isPlotLayer,
+  markerHost,
   plotSpecOf,
   isVolumePlot,
   layerMarks,
@@ -616,15 +617,16 @@ export function useDocChart(
     });
   }, [view, data]);
 
-  // 箭头标记:同一格的标记图层合起来,挂在这格第一条非标记图层(价格线 / 蜡烛)的 series 上(lw 的 series markers 跟着 K 线走)。
+  // 箭头标记:同一格的标记图层合起来,挂在这格的蜡烛(没有就第一条普通线,见 layerPoints 的 markerHost)上(lw 的 series markers 跟着 K 线走)。
   // 宿主 series 重建了就连插件一起重挂。autoScale 关掉:开着时插件给纵轴上下各留约 30~50px 放三角,
-  // 上格本来就矮,QQQ 轴会被撑出一截(底部露出 0);三角落在原有的轴边距里就够了
+  // 上格本来就矮,QQQ 轴会被撑出一截(底部露出 0);三角落在原有的轴边距里就够了。
+  // 读展开后的文档:指标的箭头 plot(轮动阶段的分型 / 确认 / A 候选)展开成标记子线后才是标记图层
   const markersRef = useRef(new Map<number, { s: ISeriesApi<SeriesType>; api: ISeriesMarkersPluginApi<Time> }>());
   useEffect(() => {
     const plugins = markersRef.current;
     const wanted = new Map(
-      doc.panes.flatMap((pane, i) => {
-        const host = pane.layers.find((l) => !isMarkLayer(l));
+      view.panes.flatMap((pane, i) => {
+        const host = markerHost(pane.layers);
         const s = host && seriesRef.current.get(host.id);
         const marks = pane.layers
           .filter((l) => l.render?.kind === 'markers' && !l.hidden)
@@ -644,7 +646,7 @@ export function useDocChart(
       if (p) p.api.setMarkers(sorted);
       else plugins.set(i, { s, api: createSeriesMarkers(s, sorted, { autoScale: false }) });
     });
-  }, [doc, data]);
+  }, [view, data]);
 
   return { chartRef, seriesRef };
 }

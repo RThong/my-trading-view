@@ -164,10 +164,11 @@ test('攻防:与服务端 attackDefenseSeries 逐点相同(固定面板换成指
 // 同 AGENTS.md「无前视」:某天的值只能用截到那天的数据。不标 repaints 的输出,截到第 n 天算与全段算,前 n 天必须逐点相同。
 // 标了 repaints 的(ZigZag 拐点回贴、布林带按全段定是否取对数)跳过 —— 它们会改写历史,报警不能挂在上面
 describe('无前视', () => {
-  // 输出全标了 repaints 的(布林带)没有可验的,不生成用例:否则零断言也显示通过
+  // 输出全标了 repaints 的(布林带)没有可验的,不生成用例:否则零断言也显示通过。
+  // 轮动阶段在这里的正弦数据上一个点都不亮(同样是空跑),在 rotationPhase.test 里用真走出过轮次的数据单独测
   const ids = (Object.keys(INDICATORS) as IndicatorId[]).filter((id) => {
     const def = INDICATORS[id];
-    return !('fromBars' in def) && def.plots(inputsOf(id)).some((p) => !p.repaints);
+    return id !== 'rotationPhase' && !('fromBars' in def) && def.plots(inputsOf(id)).some((p) => !p.repaints);
   });
   test('布林带全是 repaints,不在无前视用例里', () => {
     expect(ids).not.toContain('bb');

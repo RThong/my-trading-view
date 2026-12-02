@@ -97,7 +97,9 @@ function expandLayer(l: Layer, sevenDay: boolean): Layer[] {
             scale: p.kind === 'volume' ? plotId(l, p) : l.scale,
             color: p.color,
             title: p.title,
-            ...(p.kind !== 'line' && { render: { kind: p.kind } }),
+            ...(p.kind === 'markers'
+              ? { render: { kind: 'markers' as const, shape: p.shape ?? 'up', ...(p.text && { text: p.text }) } }
+              : p.kind !== 'line' && { render: { kind: p.kind } }),
             ...(refLinesOf(p) && { refLines: refLinesOf(p) }),
             ...hidden,
           },
@@ -298,6 +300,21 @@ export function layerRequests(l: Layer, sevenDay = false): SeriesRequest[] {
   return [layerRequest(l, sevenDay), ...inputRequests(l, sevenDay).map(([, r]) => r)];
 }
 
+/**
+ * 一格的箭头挂在哪条 series 上(lw 的 series markers 跟着它的 K 线 / 点走):优先蜡烛,其次第一条普通线,
+ * 再不行才挂指标子线(只有指标的格子)。不挂成交量柱:它在隐形轴上只占底部一条,箭头会挤到格子底部
+ */
+export function markerHost(layers: Layer[]): Layer | undefined {
+  const drawable = layers.filter((l) => !isMarkLayer(l) && drawnKind(l) !== 'volume');
+  return drawable.find((l) => drawnKind(l) === 'candle') ?? drawable.find((l) => !isPlotLayer(l)) ?? drawable[0];
+}
+
+/** 指标一样(非背景类)在当前周期下画的点:箭头按期取最大(同标记图层:这一期里出现过就标上),固定日线的线按期取末值 */
+export function plotDisplay(p: PlotSpec, pts: LinePoint[], interval: Interval, tfDaily: boolean): LinePoint[] {
+  if (p.kind === 'markers') return periodMax(pts, interval);
+  return tfDaily ? periodLast(pts, interval) : pts;
+}
+
 export function computeLayerData(
   doc: ChartDoc,
   points: Record<string, LinePoint[]>,
@@ -359,7 +376,7 @@ export function computeLayerData(
         return p.classes.map(
           (_, k) => [classPlotId(l, p, k), { display: interval === '1D' ? classFlags(pts, k) : EMPTY }] as const,
         );
-      return [[plotId(l, p), { display: tfDaily ? periodLast(pts, interval) : pts }] as const];
+      return [[plotId(l, p), { display: plotDisplay(p, pts, interval, tfDaily) }] as const];
     });
   };
 
