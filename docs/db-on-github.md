@@ -58,7 +58,7 @@
    4. 停本机定时任务(先问用户)→ 本机最后备份一次 → 上传成初始库,此后只有 Actions 写库;
    5. 本机看板启动时下载最新的库(先下临时文件再原子改名,见限制 6)。
 **2026-12-01 进度**:5.1 / 5.2 已做(`market-snapshots` 的 `db.yml` + `db/release.sh` + `db/check.ts`,Codex 与子代理两轮评审通过),
-5.3 改成 `workflow_run` 接在 snapshot 之后 + GitHub 自带定时尽力补(不用在 cron-job.org 加任务);`scripts/pull-db.sh` 已写、未接。
+5.3 改成 `workflow_run` 接在 snapshot 之后 + cron-job.org 每天 UTC 03:00 / 11:00(JST 12 / 20 点)调 `db.yml` 的 `workflow_dispatch` 补晚发布的源(12-02 加,GitHub 自带定时只作备用);`scripts/pull-db.sh` 已写、未接。
 用户已授权停本机定时任务不用再问,CSV 导出保留(pull 换库后接着跑 `export-csv.sh`)。**剩下的(哪台电脑都能做,只有 ③ 要在家里那台):**
 
 ① `gh auth login`(没登过的电脑;要能读私有仓库 `RThong/market-snapshots`)。
