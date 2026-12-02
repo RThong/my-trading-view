@@ -61,9 +61,12 @@
 5.3 改成 `workflow_run` 接在 snapshot 之后 + cron-job.org 每天 UTC 03:00 / 11:00(JST 12 / 20 点)调 `db.yml` 的 `workflow_dispatch` 补晚发布的源(12-02 加,GitHub 自带定时只作备用);`scripts/pull-db.sh` 已写、未接。
 用户已授权停本机定时任务不用再问,CSV 导出保留(pull 换库后接着跑 `export-csv.sh`)。**剩下的(哪台电脑都能做,只有 ③ 要在家里那台):**
 
-① `gh auth login`(没登过的电脑;要能读私有仓库 `RThong/market-snapshots`)。
+① ✅ `gh auth login`(没登过的电脑;要能读私有仓库 `RThong/market-snapshots`)。公司电脑 12-02 已加 RThong 账号(与工作账号并存,`gh auth switch -u <账号>` 切换;当前活动账号要是 RThong)。
 ② 看 Actions 第一次真抓的那轮(12-02 JST 07:10 前后,周三 daily 真跑;12-01 两轮都是「今天已成功」全跳过):
    `gh run list -R RThong/market-snapshots -w db`,再 `gh release download db -R RThong/market-snapshots -p '<最新逐日附件>'` 解开看 `job_run` 里当天各组是否 success。
+   ✅ 12-02 核对:07:07 那轮 daily / crypto / sec 全组 success,12-01 的期权 7 个标的(CBOE 6 + Deribit)、ICE CDS / CDX、MOVE、WSJ、JGBi 都已入库;
+   认沽认购比 / VX1 停在 11-30 是源还没发,有新鲜度探针、靠 03:00 / 11:00 UTC 两轮补(cron-job.org 两个任务 12-02 加,TEST RUN 204、触发的那轮 success);
+   SPX skew / 软银 CDS 没探针、当天已成功就不重跑,次日 07:07 那轮才补(同 launchd 时代,晚一天是常态)。
 ③ **家里那台 Mac** 停三个定时任务:`launchctl bootout gui/$(id -u)/com.mtv.{daily,sec,crypto}` 并删 `~/Library/LaunchAgents/` 下对应 plist。
    晚几天停也无妨:家里那份库只写本机、不上传,不会盖掉 Release。
 ④ `scripts/gen-cron.sh` 改成只生成 `com.mtv.pull`(`StartInterval` 3600 + `RunAtLoad`,经 `wait-net.sh` 跑 `pull-db.sh`;PATH 要含 homebrew 的 `gh`),每台要看板的 Mac 跑一次;
