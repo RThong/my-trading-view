@@ -88,6 +88,8 @@ type Props = {
   layout: LegendLayout;
   /** 一次可改多条:标注行的眼睛按钮整组显隐,编辑器里只记一步撤销 */
   onHidden: (layerIds: string[], hidden: boolean) => void;
+  /** 单独藏 / 显示指标的一样(背景类 plot 在图例里能切,见 IndicatorRow) */
+  onPlotHidden: (layerId: string, key: string, hidden: boolean) => void;
 };
 
 // 每格左上角一列:该格各图层的名称 + 十字线当日(无十字线时为最新)的值,顶上写这一天的日期。不挡鼠标。
@@ -95,8 +97,8 @@ type Props = {
 // 显隐按钮同 TradingView:悬停这一行才出现。隐藏的线收进下面一块紧凑小字(名字 + 读数,点一下显示):
 // 曲线走势那类一格挂十几二十条期限的,一条一行会比图还高。只有行本身接鼠标,块的其余部分照旧不挡十字线。
 // 标记图层(竖线、背景色带、箭头)不逐条列:同 TV 画线不进图例,读法写在格子 ⓘ 里;整格合成一行「标注」,只管整组显隐。
-export function Legend({ doc, interval, data, hoverTime, layout, onHidden }: Props) {
-  const row = { doc, interval, data, hoverTime, onHidden };
+export function Legend({ doc, interval, data, hoverTime, layout, onHidden, onPlotHidden }: Props) {
+  const row = { doc, interval, data, hoverTime, onHidden, onPlotHidden };
   return (
     <>
       {doc.panes.map((pane, i) => {
@@ -208,16 +210,21 @@ function LayerRow(props: RowProps) {
 }
 
 /** 指标:一个指标一行,各条子线的读数按自己的颜色排开(EMA 5 652 · 20 640 …) */
-function IndicatorRow({ doc, data, hoverTime, onHidden, layer: l, pane, info }: RowProps) {
+function IndicatorRow({ doc, data, hoverTime, onHidden, onPlotHidden, layer: l, pane, info }: RowProps) {
   const plots = plotsOf(l, allSevenDay(doc));
+  const off = new Set(l.indicator?.hiddenPlots ?? []);
   return (
     <span className={`${ROW_BG} group pointer-events-auto flex min-w-0 items-center gap-1.5 whitespace-nowrap`}>
-      <span className="h-0.5 w-3 rounded" style={{ background: plots[0]?.color }} />
+      {/* 色块取第一样没单独藏的(藏了 MACD 柱,色块不再是柱的紫色) */}
+      <span
+        className="h-0.5 w-3 rounded"
+        style={{ background: (plots.find((p) => !off.has(p.key)) ?? plots[0])?.color }}
+      />
       <NameText text={layerLabel(doc, l, { withShift: false })} />
       <LayerTags pane={pane} layer={l} data={data} />
       {info}
       {plots
-        .filter((p) => !p.classes)
+        .filter((p) => !p.classes && !off.has(p.key))
         .map((p) => {
           const v = asOfPoint(data[plotId(l, p)]?.display, hoverTime)?.value;
           // 没数(如周线下的 365 年线)不占位
@@ -227,6 +234,20 @@ function IndicatorRow({ doc, data, hoverTime, onHidden, layer: l, pane, info }: 
             </span>
           );
         })}
+      {/* 背景类 plot(攻防的快线 / 慢线)没有读数:给个名字,点一下单独显隐(固定面板没有图层卡片,只能在这里切) */}
+      {plots
+        .filter((p) => p.classes)
+        .map((p) => (
+          <button
+            key={p.key}
+            type="button"
+            onClick={() => onPlotHidden(l.id, p.key, !off.has(p.key))}
+            title={off.has(p.key) ? `显示${p.title}背景` : `隐藏${p.title}背景`}
+            className={off.has(p.key) ? 'text-neutral-600 line-through' : 'text-neutral-400 hover:text-neutral-200'}
+          >
+            {p.title}
+          </button>
+        ))}
       <HideButton onClick={() => onHidden([l.id], true)} />
     </span>
   );

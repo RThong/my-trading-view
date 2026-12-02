@@ -11,6 +11,7 @@ import {
   layerMarks,
   layerRequest,
   layerRequests,
+  plotSpecOf,
   type LayerData,
 } from './layerPoints';
 import { layerLabel } from './layerLabel';
@@ -239,7 +240,7 @@ describe('指标图层展开成子线', () => {
     panes: [
       pane([
         { series: 'SPY', render: { kind: 'candle' } },
-        { series: 'SPY', indicator: { id: 'rsi', periods: [6, 12] }, hidden: true },
+        { series: 'SPY', indicator: { id: 'rsi', inputs: { periods: [6, 12] } }, hidden: true },
       ]),
     ],
   };
@@ -280,7 +281,7 @@ describe('指标图层展开成子线', () => {
       v: 1 as const,
       panes: [
         pane([
-          { series: 'SPY', indicator: { id: 'ema', periods: [5] } },
+          { series: 'SPY', indicator: { id: 'ema', inputs: { periods: [5] } } },
           { series: 'SPY', indicator: { id: 'bb' } },
         ]),
       ],
@@ -384,6 +385,10 @@ describe('攻防指标(序列参数 + 固定日线 + 类别背景)', () => {
     ]);
     expect(view[2].render).toEqual({ kind: 'background', opacity: 0.9, strip: true });
     expect(view[4].render).toEqual({ kind: 'background', opacity: 0.35 });
+    // 子线带着 plot 定义:渲染层按它定线宽 / 右轴价签(比值、均线是这一格的主线:2px、带价签)
+    expect(plotSpecOf(view[0])).toMatchObject({ key: 'ratio', linewidth: 2, priceLabel: true });
+    expect(plotSpecOf(view[4])?.key).toBe('slow');
+    expect(plotSpecOf(ad.layers[0])).toBeUndefined();
   });
 
   test('日线:类别子线是 0/1、同一天只有一类亮;周 / 月线:背景为空,线 = 日线结果按期取最后一天', () => {
@@ -460,6 +465,36 @@ describe('攻防指标(序列参数 + 固定日线 + 类别背景)', () => {
     const colon = pane([{ id: 'l:1', series: 'SPY', indicator: { id: 'macd' } }]);
     const neg = { 'l:1#hist': { display: [{ time: '2026-01-05', value: -3 }] } };
     expect(positiveScale(colon, 'right', neg)).toBe(false);
+  });
+
+  test('hiddenPlots:藏慢线只藏它那四条背景子线,比值、均线、快线照画;整个指标藏了全藏', () => {
+    const hid: ChartDoc = {
+      v: 1,
+      panes: [{ ...ad, layers: [{ ...l, indicator: { id: 'attackDefense', hiddenPlots: ['slow'] } }] }],
+    };
+    const view = expandIndicators(hid).panes[0].layers;
+    expect(view.filter((x) => x.hidden).map((x) => x.id)).toEqual(['l1#slow:0', 'l1#slow:1', 'l1#slow:2', 'l1#slow:3']);
+    const all: ChartDoc = { v: 1, panes: [{ ...ad, layers: [{ ...l, hidden: true }] }] };
+    expect(expandIndicators(all).panes[0].layers.every((x) => x.hidden)).toBe(true);
+  });
+
+  test('分界线属于整个指标:单独藏了挂着 30/50/70 的那条 RSI,转挂到第一条可见的线上', () => {
+    const rsi = (hiddenPlots?: string[]): ChartDoc => ({
+      v: 1,
+      panes: [pane([{ series: 'SPY', indicator: { id: 'rsi', ...(hiddenPlots && { hiddenPlots }) } }])],
+    });
+    const levels = (doc: ChartDoc) =>
+      expandIndicators(doc).panes[0].layers.map((x) => [x.id, x.refLines?.map((r) => r.price) ?? null]);
+    expect(levels(rsi())).toEqual([
+      ['l1#rsi6', [30, 50, 70]],
+      ['l1#rsi12', null],
+      ['l1#rsi24', null],
+    ]);
+    expect(levels(rsi(['rsi6']))).toEqual([
+      ['l1#rsi6', null],
+      ['l1#rsi12', [30, 50, 70]],
+      ['l1#rsi24', null],
+    ]);
   });
 
   test('allSevenDay:序列参数也算进来', () => {

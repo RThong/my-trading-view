@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { EDITOR_STORAGE_KEY, pendingDoc, useOpenInEditor } from '../../../views/chartDoc/openInEditor';
 import { SERIES_COLORS } from '../../../chart/palette';
-import type { IndicatorId } from '../../../chart/indicatorDefs';
+import type { IndicatorId, InputValue } from '../../../chart/indicatorDefs';
+import { allSevenDay } from '../../../views/chartDoc/layerPoints';
 import { commit, drawingEditLabel, initHistory, redo, undo, type History } from '../docHistory';
 import {
   EMPTY_DOC,
@@ -21,11 +22,12 @@ import {
   removeSeries,
   addIndicator,
   removeIndicator,
-  setIndicatorPeriods,
+  setIndicatorInput,
   setLayerCalc,
   setLayerColor,
   setLayerScale,
   setLayerHidden,
+  setPlotHidden,
   setLayerRender,
   setLayerShift,
   setScaleInvert,
@@ -154,8 +156,10 @@ export function useChartDoc(store?: DocStore) {
     setCalc: (layerId: string, calc: Calc | undefined) => edit('改计算', (d) => setLayerCalc(d, layerId, calc)),
     addIndicator: (layerId: string, id: IndicatorId) => edit('加指标', (d) => addIndicator(d, layerId, id)),
     removeIndicator: (layerId: string, id: IndicatorId) => edit('去掉指标', (d) => removeIndicator(d, layerId, id)),
-    setPeriods: (layerId: string, periods: number[] | undefined) =>
-      edit('改指标周期', (d) => setIndicatorPeriods(d, layerId, periods)),
+    setPlotHidden: (layerId: string, key: string, hidden: boolean) =>
+      edit(hidden ? '隐藏指标的一项' : '显示指标的一项', (d) => setPlotHidden(d, layerId, key, hidden)),
+    setInput: (layerId: string, key: string, value: InputValue | undefined) =>
+      edit('改指标参数', (d) => setIndicatorInput(d, layerId, key, value, allSevenDay(d))),
     setShow: (paneId: string, scaleId: string, show: boolean) =>
       edit(show ? '显示刻度' : '隐藏刻度', (d) => setScaleShow(d, paneId, scaleId, show)),
     setInvert: (paneId: string, scaleId: string, invert: boolean) =>

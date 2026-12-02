@@ -27,10 +27,11 @@ import { canCandle, canVolume, drawnKind } from '../../../views/chartDoc/registr
 import { CandleSwatch } from '../../../views/chartDoc/CandleSwatch';
 import { baseLabel, layerLabel } from '../../../views/chartDoc/layerLabel';
 import { NumberField } from './NumberField';
-import { INDICATOR_IDS, INDICATORS, type IndicatorId, periodsOf } from '../../../chart/indicatorDefs';
+import { INDICATOR_IDS, INDICATORS, type IndicatorId } from '../../../chart/indicatorDefs';
 import { allSevenDay, plotsOf } from '../../../views/chartDoc/layerPoints';
 import { stripsDrawable } from '../../../views/chartDoc/useAxisDecor';
 import { SeriesSelect } from './SeriesSelect';
+import { IndicatorInputs } from './IndicatorInputs';
 import { ColorPicker } from './ColorPicker';
 import { usedColors } from '../usedColors';
 import type { ChartDocActions } from '../hooks/useChartDoc';
@@ -50,7 +51,8 @@ export type CardActions = Pick<
   | 'clearFit'
   | 'addIndicator'
   | 'removeIndicator'
-  | 'setPeriods'
+  | 'setInput'
+  | 'setPlotHidden'
 >;
 
 // <select> 的 value 只能是字符串:挂轴选择编码成 right / left / new / ov:<轴 id>
@@ -226,7 +228,7 @@ export function LayerCard({
                 </TabsList>
                 <TabsContent value="data" className="flex flex-col gap-2 text-xs">
                   {layer.indicator ? (
-                    <PeriodsRow layer={layer} sevenDay={allSevenDay(doc)} actions={actions} />
+                    <IndicatorInputs layer={layer} sevenDay={allSevenDay(doc)} actions={actions} />
                   ) : (
                     <>
                       <CalcRow
@@ -418,46 +420,6 @@ function CalcRow({
         />
       )}
     </div>
-  );
-}
-
-// 指标的周期(EMA / RSI):逗号分隔,失焦或回车生效;清空 = 回到默认那组。布林带 / MACD 参数固定,只给说明;
-// 有参数 schema 的(攻防)参数能在 JSON 里改,设置面板还没做
-function PeriodsRow({ layer, sevenDay, actions }: { layer: Layer; sevenDay: boolean; actions: CardActions }) {
-  const { id, periods } = layer.indicator!;
-  const shown = periodsOf(id, periods, sevenDay).join(', ');
-  const [draft, setDraft] = useState<string | null>(null);
-  if (INDICATORS[id].inputs)
-    return (
-      <p className="text-neutral-500">{INDICATORS[id].label}:参数设置面板尚未提供(可在「查看 JSON」里改 inputs)</p>
-    );
-  if (!INDICATORS[id].periods) return <p className="text-neutral-500">{INDICATORS[id].label}:参数固定</p>;
-
-  const commit = () => {
-    if (draft === null) return;
-    const ns = draft
-      .split(/[,，\s]+/)
-      .filter(Boolean)
-      .map(Number);
-    const ok = ns.length > 0 && ns.length <= 10 && ns.every((n) => Number.isInteger(n) && n >= 1 && n <= 1000);
-    if (draft.trim() === '') actions.setPeriods(layer.id, undefined);
-    else if (ok) actions.setPeriods(layer.id, ns);
-    setDraft(null);
-  };
-
-  return (
-    <label className="flex items-center gap-1.5">
-      周期
-      <input
-        className="h-6 flex-1 rounded border border-neutral-700 bg-neutral-900 px-1.5 text-neutral-200"
-        value={draft ?? shown}
-        placeholder={(INDICATORS[id].periods ?? []).join(', ')}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => e.key === 'Enter' && commit()}
-        title="逗号分隔,如 5, 20, 60;清空 = 默认那组"
-      />
-    </label>
   );
 }
 

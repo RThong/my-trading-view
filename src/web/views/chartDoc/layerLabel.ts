@@ -1,7 +1,7 @@
 // 图层的显示名与单位(卡片、图例、分析面板共用一处,免得几处写法漂移)。
 import { findLayer, type ChartDoc, type Layer } from './chartDoc';
 import { seriesDef, seriesLabel } from './registry';
-import { INDICATORS, periodsOf } from '../../chart/indicatorDefs';
+import { INDICATORS, inputsOf } from '../../chart/indicatorDefs';
 import { allSevenDay } from './layerPoints';
 
 /** 只取序列本名(不带平移 / 换算等修饰),给「A × B」这类组合名用。 */
@@ -29,12 +29,11 @@ export function layerLabel(doc: ChartDoc, l: Layer, { withShift = true } = {}): 
   return `${name}${shift}${fit}`;
 }
 
-/** 指标名带上实际画的周期(EMA 5/20/50…,BTC 多一条 365;RSI 6/12/24),布林带 / MACD 参数固定、名字里已写 */
+/** 指标名带上实际参数(EMA 5/20/50…,BTC 多一条 365;RSI 6/12/24;布林带 20 (2σ/3σ);MACD 12,26,9) */
 export function indicatorLabel(l: Layer, sevenDay: boolean): string {
   if (!l.indicator) return '';
-  const { id, periods } = l.indicator;
-  if (!INDICATORS[id].periods) return INDICATORS[id].label;
-  return `${INDICATORS[id].label} ${periodsOf(id, periods, sevenDay).join('/')}`;
+  const { id, inputs } = l.indicator;
+  return INDICATORS[id].title(inputsOf(id, inputs, sevenDay));
 }
 
 /** 图例里跟在数值后的单位。 */

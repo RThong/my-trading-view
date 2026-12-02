@@ -9,17 +9,23 @@ import { SIGNED_DOWN, SIGNED_UP, volumeColor } from './palette';
 import { bollinger, ema, macd, rsi } from './indicators';
 
 export type IndicatorId = 'ema' | 'bb' | 'macd' | 'rsi' | 'volume' | 'attackDefense';
-/** 编辑器「加指标」菜单列的。攻防第一版只在固定面板用(参数设置面板没做),不进菜单;JSON 校验认 INDICATORS 的全部键 */
+/**
+ * 编辑器「加指标」菜单列的(JSON 校验认 INDICATORS 的全部键)。攻防不进:快线按均线 ×(1 ± 带宽)判、ZigZag 按百分比反转,
+ * 都要比值为正;对穿 0 的线(VRP、利差)加会出假信号。只在固定面板用,「在编辑器中打开」后照样能改参数
+ */
 export const INDICATOR_IDS: readonly IndicatorId[] = ['ema', 'bb', 'macd', 'rsi', 'volume'];
 
 /**
  * 参数(同 Pine 的 input.*):number 带范围;series = 另一条注册表序列(同 input.source / input.symbol),
- * 指标除了源线还要读的腿(攻防的进攻腿)。ChartDoc 只存改过的值,parseChartDoc 按这里校验
+ * 指标除了源线还要读的腿(攻防的进攻腿);periods = 一组周期(EMA / RSI 一层画好几条,每条一个周期)。
+ * ChartDoc 只存改过的值,parseChartDoc 按这里校验
  */
 export type InputSpec =
   | { kind: 'number'; title: string; default: number; min: number; max: number; int?: true }
-  | { kind: 'series'; title: string; default: string };
-export type InputValue = number | string;
+  | { kind: 'series'; title: string; default: string }
+  | { kind: 'periods'; title: string; default: number[] };
+export type InputValue = number | string | number[];
+export type Inputs = Record<string, InputValue>;
 
 /** 背景类 plot 的一类(同 Pine bgcolor 在几个常量色之间选色):点值 = 这一类在 classes 里的下标 */
 export type PlotClass = { title: string; color: string; opacity: number };
@@ -39,6 +45,10 @@ export type PlotSpec = {
   classes?: PlotClass[];
   /** background:只画底部细带(同 render.background.strip) */
   strip?: true;
+  /** 线宽(px,同 Pine plot 的 linewidth);缺省 1:指标叠在主线上,细线压得住 */
+  linewidth?: number;
+  /** 右轴出最新值标签(同 Pine plot 的 display.price_scale);缺省不出:EMA 一组十来个标签会把现货价签埋掉 */
+  priceLabel?: true;
   /** 会改写历史(同 Pine「画回过去」):截到某天算出的那天值,可能和用全段算的不同。报警不能挂在这种输出上 */
   repaints?: true;
 };
@@ -49,8 +59,6 @@ export type IndicatorCtx = {
   /** 365 年线是默认那组自动带上的(7×24 资产、没自定义周期):这种只在日线上画(周线 365 根 ≈ 7 年,没意义);
    *  用户自己写了 365 就照画 */
   autoYear: boolean;
-  /** 参数(缺省值已并入,见 inputsOf) */
-  inputs: Record<string, InputValue>;
   /** 序列参数取到的点,键 = inputs 里 kind: 'series' 的参数名(和源线同周期、同平移) */
   series: Record<string, LinePoint[]>;
 };
@@ -59,21 +67,22 @@ export type IndicatorCtx = {
 export type PlotPoint = LinePoint & { color?: string };
 
 type Base = {
+  /** 菜单里的名字 */
   label: string;
+  /** 图例 / 卡片上的名字,带实际参数(同 TV 图例「RSI 14 close」) */
+  title: (inputs: Inputs) => string;
   /** 默认画在哪:叠在源线那格(overlay),或新开一格(pane)。之后可以像普通图层一样挪格换轴 */
   place: 'overlay' | 'pane';
-  /** 有可改周期的指标:默认周期 */
-  periods?: number[];
   /** 画哪几样(与数据无关,先于数据定下 → 渲染层可以先建好 series) */
-  plots: (periods: number[]) => PlotSpec[];
-  /** 参数 schema;没有 = 只有 periods(或参数固定) */
+  plots: (inputs: Inputs) => PlotSpec[];
+  /** 参数 schema;没有 = 参数固定 */
   inputs?: Record<string, InputSpec>;
   /** 'D' = 固定在日线上算,周 / 月线取每期最后一个值(同 Pine indicator(timeframe = "D"));缺省按图上的点算 */
   timeframe?: 'D';
 };
 type CloseDef = Base & {
   /** 按 plots 的顺序给每样的点 */
-  compute: (pts: LinePoint[], periods: number[], ctx: IndicatorCtx) => LinePoint[][];
+  compute: (pts: LinePoint[], inputs: Inputs, ctx: IndicatorCtx) => LinePoint[][];
 };
 type BarsDef = Base & {
   /** 输入是 K 线(要开收和成交量)而不是一条线;周 / 月线是聚合好的 K 线(量已按期求和) */
@@ -113,44 +122,59 @@ function closes(pts: LinePoint[]) {
 function emaColor(n: number, i: number) {
   return EMA_COLORS[n] ?? EXTRA_COLORS[i % EXTRA_COLORS.length];
 }
+// 参数按 schema 已校验过(parseChartDoc / inputsOf),这里只做类型收窄
+function num(inputs: Inputs, k: string): number {
+  return Number(inputs[k]);
+}
+function list(inputs: Inputs, k: string): number[] {
+  return inputs[k] as number[];
+}
 
 export const INDICATORS: Record<Exclude<IndicatorId, 'volume'>, CloseDef> & Record<'volume', BarsDef> = {
   ema: {
     label: 'EMA',
+    title: (i) => `EMA ${list(i, 'periods').join('/')}`,
     place: 'overlay',
-    periods: [5, 20, 50, 144, 169, 200],
-    plots: (periods) =>
-      periods.map((n, i) => ({
+    inputs: { periods: { kind: 'periods', title: '周期', default: [5, 20, 50, 144, 169, 200] } },
+    plots: (i) =>
+      list(i, 'periods').map((n, k) => ({
         key: `ema${n}`,
         title: `EMA${n}`,
-        color: emaColor(n, i),
+        color: emaColor(n, k),
         kind: 'line',
       })),
-    compute: (pts, periods, { daily, autoYear }) => {
+    compute: (pts, i, { daily, autoYear }) => {
       const c = closes(pts);
-      return periods.map((n) => (n === YEAR_EMA && autoYear && !daily ? [] : ema(c, n)));
+      return list(i, 'periods').map((n) => (n === YEAR_EMA && autoYear && !daily ? [] : ema(c, n)));
     },
   },
-  // 只画上下轨:中轨 = SMA20,与 EMA20 几乎重合(差 ~0.3%),和 EMA 同开时是重复的一条线。
-  // 两层:2σ(标准布林带,填底色)+ 3σ 外层;顺序从上到下,图例同序
+  // 只画上下轨:中轨 = SMA,与同周期 EMA 几乎重合(20 日差 ~0.3%),和 EMA 同开时是重复的一条线。
+  // 两层:内层(标准布林带,填底色)+ 外层;顺序从上到下,图例同序。
+  // key 固定为 upper3 / upper / lower / lower3:改倍数不换 key,渲染层不重建、存档里的单独显隐照用
   bb: {
-    label: '布林带 20 (2σ/3σ)',
+    label: '布林带',
+    title: (i) => `布林带 ${num(i, 'length')} (${num(i, 'inner')}σ/${num(i, 'outer')}σ)`,
     place: 'overlay',
+    inputs: {
+      length: { kind: 'number', title: '长度', default: 20, min: 2, max: 500, int: true },
+      inner: { kind: 'number', title: '内层倍数', default: 2, min: 0.1, max: 10 },
+      outer: { kind: 'number', title: '外层倍数', default: 3, min: 0.1, max: 10 },
+    },
     // 是否在 ln(价) 上算、是否滤掉 ≤0 的轨道点,都按全段数据判(needsLogScale / every):截到不同日子可能换口径,所以标 repaints
-    plots: () => [
-      { key: 'upper3', title: '上 3σ', color: BB3_COLOR, kind: 'line', repaints: true },
+    plots: (i) => [
+      { key: 'upper3', title: `上 ${num(i, 'outer')}σ`, color: BB3_COLOR, kind: 'line', repaints: true },
       {
         key: 'upper',
-        title: '上 2σ',
+        title: `上 ${num(i, 'inner')}σ`,
         color: BB_COLOR,
         kind: 'line',
         fillTo: { key: 'lower', color: BB_FILL },
         repaints: true,
       },
-      { key: 'lower', title: '下 2σ', color: BB_COLOR, kind: 'line', repaints: true },
-      { key: 'lower3', title: '下 3σ', color: BB3_COLOR, kind: 'line', repaints: true },
+      { key: 'lower', title: `下 ${num(i, 'inner')}σ`, color: BB_COLOR, kind: 'line', repaints: true },
+      { key: 'lower3', title: `下 ${num(i, 'outer')}σ`, color: BB3_COLOR, kind: 'line', repaints: true },
     ],
-    compute: (pts) => {
+    compute: (pts, i) => {
       const bars: Bar[] = pts.map((p) => ({
         time: p.time,
         open: p.value,
@@ -162,7 +186,7 @@ export const INDICATORS: Record<Exclude<IndicatorId, 'volume'>, CloseDef> & Reco
       // (BTC 周线 3σ 有 90 周 ≤0)。代价:BTC 读数不再对齐 moomoo
       // 只有全是正值才谈得上对数:VRP、skew、利差这类穿 0 的线,needsLogScale 只看正值之比会误判,取对数得 NaN
       const log = bars.every((b) => b.close > 0) && needsLogScale(bars);
-      const rows = bollinger(log ? bars.map((b) => ({ ...b, close: Math.log(b.close) })) : bars, 20, 1);
+      const rows = bollinger(log ? bars.map((b) => ({ ...b, close: Math.log(b.close) })) : bars, num(i, 'length'), 1);
       const toPrice = log ? Math.exp : (v: number) => v;
       // k=1 时 upper − mid 就是 σ,各层按倍数推,一次滚动窗口算完
       // 全正的序列(价格)上 ≤0 的轨道点滤掉:VIX / USO 的下 3σ 在 2018-02、2020-03 会算成负价,进了自动缩放会把价格轴
@@ -172,44 +196,53 @@ export const INDICATORS: Record<Exclude<IndicatorId, 'volume'>, CloseDef> & Reco
         rows
           .map((r) => ({ time: r.time, value: toPrice(r.mid + k * (r.upper - r.mid)) }))
           .filter((p) => !positive || p.value > 0);
-      return [band(3), band(2), band(-2), band(-3)];
+      return [band(num(i, 'outer')), band(num(i, 'inner')), band(-num(i, 'inner')), band(-num(i, 'outer'))];
     },
   },
   macd: {
-    label: 'MACD 12,26,9',
+    label: 'MACD',
+    title: (i) => `MACD ${num(i, 'fast')},${num(i, 'slow')},${num(i, 'signal')}`,
     place: 'pane',
+    inputs: {
+      fast: { kind: 'number', title: '快线', default: 12, min: 1, max: 200, int: true },
+      slow: { kind: 'number', title: '慢线', default: 26, min: 1, max: 400, int: true },
+      signal: { kind: 'number', title: '信号线', default: 9, min: 1, max: 100, int: true },
+    },
     plots: () => [
       { key: 'hist', title: 'MACD', color: '#c04fd6', kind: 'signed' },
       { key: 'dif', title: 'DIF', color: '#d89050', kind: 'line' },
       { key: 'dea', title: 'DEA', color: '#3a72ce', kind: 'line' },
     ],
-    compute: (pts) => {
-      const rows = macd(closes(pts), 12, 26, 9);
+    compute: (pts, i) => {
+      const rows = macd(closes(pts), num(i, 'fast'), num(i, 'slow'), num(i, 'signal'));
       const of = (k: 'hist' | 'dif' | 'dea') => rows.map((r) => ({ time: r.time, value: r[k] }));
       return [of('hist'), of('dif'), of('dea')];
     },
   },
   rsi: {
     label: 'RSI',
+    title: (i) => `RSI ${list(i, 'periods').join('/')}`,
     place: 'pane',
-    periods: [6, 12, 24],
-    plots: (periods) => {
+    inputs: { periods: { kind: 'periods', title: '周期', default: [6, 12, 24] } },
+    plots: (i) => {
+      const periods = list(i, 'periods');
       // 分界线挂在周期最短的那条:它暖机最短、数据最多,格里只要有 RSI 就有它(挂在没数据的线上,价位线画不出来)
       const host = periods.indexOf(Math.min(...periods));
-      return periods.map((n, i) => ({
+      return periods.map((n, k) => ({
         key: `rsi${n}`,
         title: `RSI${n}`,
-        color: RSI_COLORS[i % RSI_COLORS.length],
+        color: RSI_COLORS[k % RSI_COLORS.length],
         kind: 'line',
-        ...(i === host && { refLines: RSI_LEVELS.map((v) => ({ price: v, title: '' })) }),
+        ...(k === host && { refLines: RSI_LEVELS.map((v) => ({ price: v, title: '' })) }),
       }));
     },
-    compute: (pts, periods) => periods.map((n) => rsi(closes(pts), n)),
+    compute: (pts, i) => list(i, 'periods').map((n) => rsi(closes(pts), n)),
   },
   // 攻防(XLP / QQQ 比值 + ZigZag 慢线 + 均线滞回快线,算法与参数依据见 shared/calc/attackDefense)。
   // 源线 = 防守腿;进攻腿是序列参数。固定日线算:ZigZag 和 20 日均线在周 K 上重算会变样,周 / 月线只取每期最后一天的比值和均线
   attackDefense: {
     label: '攻防',
+    title: () => '攻防',
     place: 'pane',
     timeframe: 'D',
     inputs: {
@@ -220,8 +253,9 @@ export const INDICATORS: Record<Exclude<IndicatorId, 'volume'>, CloseDef> & Reco
     },
     // 同一格里排前面的画在上层:快线细带要压在慢线背景上面,否则半透明背景盖上去混色
     plots: () => [
-      { key: 'ratio', title: '比值', color: '#78716c', kind: 'line' },
-      { key: 'ma', title: '均线', color: '#f59e0b', kind: 'line' },
+      // 这一格的主线:同普通图层 2px、带右轴价签
+      { key: 'ratio', title: '比值', color: '#78716c', kind: 'line', linewidth: 2, priceLabel: true },
+      { key: 'ma', title: '均线', color: '#f59e0b', kind: 'line', linewidth: 2, priceLabel: true },
       {
         key: 'fast',
         title: '快线',
@@ -248,11 +282,11 @@ export const INDICATORS: Record<Exclude<IndicatorId, 'volume'>, CloseDef> & Reco
         ],
       },
     ],
-    compute: (pts, _periods, { inputs, series }) => {
+    compute: (pts, i, { series }) => {
       const dated = (p: LinePoint[]) => p.map((x) => ({ date: x.time, value: x.value }));
       const ratio = ratioSeries(dated(pts), dated(series.off ?? []));
-      const fast = fastRegime(ratio, Number(inputs.ma), Number(inputs.band));
-      const zones = zigzagRegimes(ratio, Number(inputs.swing));
+      const fast = fastRegime(ratio, num(i, 'ma'), num(i, 'band'));
+      const zones = zigzagRegimes(ratio, num(i, 'swing'));
 
       return [
         ratio.map((r) => ({ time: r.date, value: r.value })),
@@ -266,6 +300,7 @@ export const INDICATORS: Record<Exclude<IndicatorId, 'volume'>, CloseDef> & Reco
   },
   volume: {
     label: '成交量',
+    title: () => '成交量',
     place: 'overlay',
     plots: () => [{ key: 'vol', title: '', color: '#71717a', kind: 'volume' }],
     // 没量的那根(Yahoo 缺值)不画,不当 0
@@ -278,23 +313,21 @@ export const INDICATORS: Record<Exclude<IndicatorId, 'volume'>, CloseDef> & Reco
 };
 
 /**
- * 实际用的周期:写了就照写的;没写用默认那组 —— 7×24 资产(BTC,一年 365 天都在交易)的 EMA 默认再带一条 365 年线
- * (美股一年 ~252 根,365 根没意义)。自定义时不自动加(用户定):要年线就自己写上 365
+ * 实际用的参数:schema 的缺省值,写了的覆盖。
+ * 7×24 资产(BTC,一年 365 天都在交易)的 EMA 默认那组再带一条 365 年线(美股一年 ~252 根,365 根没意义);
+ * 自定义了周期就不自动加(用户定):要年线就自己写上 365
  */
-export function periodsOf(id: IndicatorId, periods: number[] | undefined, sevenDay = false): number[] {
-  if (periods) return periods;
-  const base = INDICATORS[id].periods ?? [];
-  return id === 'ema' && sevenDay ? [...base, YEAR_EMA] : base;
-}
-
-/** 实际用的参数:schema 的缺省值,写了的覆盖 */
-export function inputsOf(id: IndicatorId, overrides: Record<string, InputValue> = {}): Record<string, InputValue> {
+export function inputsOf(id: IndicatorId, overrides: Inputs = {}, sevenDay = false): Inputs {
   const spec = INDICATORS[id].inputs ?? {};
-  return Object.fromEntries(Object.entries(spec).map(([k, s]) => [k, overrides[k] ?? s.default]));
+  const out: Inputs = Object.fromEntries(Object.entries(spec).map(([k, s]) => [k, overrides[k] ?? s.default]));
+
+  return id === 'ema' && sevenDay && overrides.periods === undefined
+    ? { ...out, periods: [...list(out, 'periods'), YEAR_EMA] }
+    : out;
 }
 
 /** 序列参数:[参数名, 注册表 id],按 schema 的顺序(取数请求与 ctx.series 都按它对) */
-export function seriesInputs(id: IndicatorId, overrides: Record<string, InputValue> = {}): [string, string][] {
+export function seriesInputs(id: IndicatorId, overrides: Inputs = {}): [string, string][] {
   const spec = INDICATORS[id].inputs ?? {};
   const values = inputsOf(id, overrides);
   return Object.keys(spec)
@@ -302,14 +335,24 @@ export function seriesInputs(id: IndicatorId, overrides: Record<string, InputVal
     .map((k) => [k, String(values[k])]);
 }
 
-/** 数值参数合不合 schema(序列参数的 id 格式由 chartDoc 的 isSeriesId 判) */
-export function isNumberInput(spec: InputSpec, v: unknown): boolean {
+/** 一个参数值合不合 schema(序列参数这里只看是非空字符串,id 格式由 chartDoc 的 isSeriesId 再判) */
+export function isInputValue(spec: InputSpec, v: unknown): boolean {
+  if (spec.kind === 'series') return typeof v === 'string' && v !== '';
+  if (spec.kind === 'periods')
+    // 1~1000 的整数,1~10 个、不重复(重复会展开出同 id 的两条子线)
+    return (
+      Array.isArray(v) &&
+      v.length > 0 &&
+      v.length <= 10 &&
+      v.every((n) => Number.isInteger(n) && n >= 1 && n <= 1000) &&
+      new Set(v).size === v.length
+    );
   return (
-    spec.kind === 'number' &&
-    typeof v === 'number' &&
-    Number.isFinite(v) &&
-    v >= spec.min &&
-    v <= spec.max &&
-    (!spec.int || Number.isInteger(v))
+    typeof v === 'number' && Number.isFinite(v) && v >= spec.min && v <= spec.max && (!spec.int || Number.isInteger(v))
   );
+}
+
+/** 输入框里打的数夹到范围内、整数参数取整(同 TV 输入框):越界不丢回默认 */
+export function clampInput(spec: Extract<InputSpec, { kind: 'number' }>, n: number): number {
+  return Math.min(spec.max, Math.max(spec.min, spec.int ? Math.round(n) : n));
 }

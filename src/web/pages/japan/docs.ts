@@ -821,7 +821,7 @@ export const JAPAN_DOCS = {
             scale: 'right',
             color: '#34d399',
             title: '5 日 EMA',
-            indicator: { id: 'ema', periods: [5] },
+            indicator: { id: 'ema', inputs: { periods: [5] } },
           },
         ],
         desc: [
@@ -857,7 +857,7 @@ export const JAPAN_DOCS = {
             scale: 'right',
             color: '#f59e0b',
             title: '5 日 EMA',
-            indicator: { id: 'ema', periods: [5] },
+            indicator: { id: 'ema', inputs: { periods: [5] } },
           },
         ],
         desc: [

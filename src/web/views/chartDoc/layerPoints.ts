@@ -5,14 +5,7 @@ import type { Interval } from '../../hooks/interval';
 import { earliestIso } from '../../../shared/calc/isoDate';
 import { shiftBusinessDays } from '../../chart/analysis';
 import { type BandPoint, percentileMarks } from '../../chart/percentileMarks';
-import {
-  INDICATORS,
-  inputsOf,
-  periodsOf,
-  seriesInputs,
-  type PlotPoint,
-  type PlotSpec,
-} from '../../chart/indicatorDefs';
+import { INDICATORS, inputsOf, seriesInputs, type PlotPoint, type PlotSpec } from '../../chart/indicatorDefs';
 import { volumeColor } from '../../chart/palette';
 import { isMarkLayer, type ChartDoc, type Layer, type Pane, type RefLine } from './chartDoc';
 import { drawnKind, seriesDef } from './registry';
@@ -63,16 +56,29 @@ export function isVolumePlot(l: Layer): boolean {
  */
 export function plotsOf(l: Layer, sevenDay: boolean): PlotSpec[] {
   if (!l.indicator) return [];
-  const { id, periods } = l.indicator;
-  return INDICATORS[id].plots(periodsOf(id, periods, sevenDay));
+  const { id, inputs } = l.indicator;
+  return INDICATORS[id].plots(inputsOf(id, inputs, sevenDay));
+}
+
+// 子线 → 它的 plot 定义(线宽、价签等画法),展开时登记;子线对象随展开结果缓存,同一份文档拿到的是同一批
+const specOfPlot = new WeakMap<Layer, PlotSpec>();
+/** 指标子线的 plot 定义;不是子线(用户图层、未展开的指标图层)为 undefined */
+export function plotSpecOf(l: Layer): PlotSpec | undefined {
+  return specOfPlot.get(l);
 }
 
 function expandLayer(l: Layer, sevenDay: boolean): Layer[] {
   if (!l.indicator) return [l];
-  const hidden = l.hidden && { hidden: true as const };
+  const plots = plotsOf(l, sevenDay);
+  const off = new Set(l.indicator.hiddenPlots ?? []);
+  // 分界线(RSI 30/50/70)属于整个指标(同 Pine hline):挂的那条被单独藏了,就转挂到第一条可见的线上,不跟着一起没
+  const levels = plots.find((p) => p.refLines && off.has(p.key))?.refLines;
+  const levelHost = levels && plots.find((p) => p.kind === 'line' && !p.classes && !off.has(p.key))?.key;
+  const refLinesOf = (p: PlotSpec) => (p.key === levelHost ? levels : off.has(p.key) ? undefined : p.refLines);
 
-  return plotsOf(l, sevenDay).flatMap((p): Layer[] =>
-    p.classes
+  return plots.flatMap((p): Layer[] => {
+    const hidden = (l.hidden || off.has(p.key)) && { hidden: true as const };
+    const subs: Layer[] = p.classes
       ? // 背景按类拆成几条 0/1 子线,复用现有 background 画法(一层一个颜色)
         p.classes.map((c, k) => ({
           id: classPlotId(l, p, k),
@@ -92,11 +98,15 @@ function expandLayer(l: Layer, sevenDay: boolean): Layer[] {
             color: p.color,
             title: p.title,
             ...(p.kind !== 'line' && { render: { kind: p.kind } }),
-            ...(p.refLines && { refLines: p.refLines }),
+            ...(refLinesOf(p) && { refLines: refLinesOf(p) }),
             ...hidden,
           },
-        ],
-  );
+        ];
+    subs.forEach((s) => {
+      specOfPlot.set(s, p);
+    });
+    return subs;
+  });
 }
 
 // 同一份文档展开一次:渲染层的 effect 按引用判断文档变没变,每次新展开一份会让它们白跑
@@ -129,10 +139,10 @@ function indicatorPoints(
   sevenDay: boolean,
   series: Record<string, LinePoint[]>,
 ): PlotPoint[][] {
-  const { id, periods, inputs } = l.indicator!;
+  const { id, inputs } = l.indicator!;
   const def = INDICATORS[id];
   const input = 'fromBars' in def ? bars : pts;
-  const sig = JSON.stringify([id, periods, inputs, sevenDay, daily]);
+  const sig = JSON.stringify([id, inputs, sevenDay, daily]);
   const extras = Object.values(series);
   const bySig = computed.get(input) ?? new Map<string, Computed>();
   computed.set(input, bySig);
@@ -142,10 +152,10 @@ function indicatorPoints(
   const out =
     'fromBars' in def
       ? def.fromBars(bars)
-      : def.compute(pts, periodsOf(id, periods, sevenDay), {
+      : def.compute(pts, inputsOf(id, inputs, sevenDay), {
           daily,
-          autoYear: sevenDay && !periods,
-          inputs: inputsOf(id, inputs),
+          // 年线自动带上 = 7×24 且没自定义周期(见 inputsOf)
+          autoYear: sevenDay && inputs?.periods === undefined,
           series,
         });
   bySig.set(sig, { extras, out });

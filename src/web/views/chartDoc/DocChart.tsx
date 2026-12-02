@@ -3,7 +3,7 @@ import { SquarePen } from 'lucide-react';
 import { Button } from '../../components/ui/button';
 import { openInEditor } from './openInEditor';
 import type { Interval } from '../../hooks/interval';
-import { type ChartDoc, type Layer, setLayerHidden, setStretches } from './chartDoc';
+import { type ChartDoc, type Layer, setLayerHidden, setPlotHidden, setStretches } from './chartDoc';
 import { layerLabel } from './layerLabel';
 import { allSevenDay, layerRequests, useLayerData } from './layerPoints';
 import { Legend } from './Legend';
@@ -92,6 +92,7 @@ export function DocChart({
         hoverTime={hoverTime}
         layout={layout}
         onHidden={(ids, hidden) => setDoc((d) => ids.reduce((acc, id) => setLayerHidden(acc, id, hidden), d))}
+        onPlotHidden={(id, key, hidden) => setDoc((d) => setPlotHidden(d, id, key, hidden))}
       />
       {/* 放在价格轴与时间轴交汇的右下角小方格里(lw-charts 那里不画东西),同编辑器收起侧栏的按钮。
           带过去的是当前看到的这份(眼睛按钮的显隐、拖过的格高都在),改的是副本 */}

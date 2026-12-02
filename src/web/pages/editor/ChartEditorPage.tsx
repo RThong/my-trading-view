@@ -145,6 +145,7 @@ export function ChartEditorPage({ interval, store }: { interval: Interval; store
               hoverTime={hoverTime}
               layout={layout}
               onHidden={actions.setHidden}
+              onPlotHidden={actions.setPlotHidden}
             />
           )}
           <DrawingBar

@@ -3,9 +3,11 @@
 // 本文件全是纯函数:编辑操作返回新文档,并经 normalize 保证不变式。
 import {
   INDICATORS,
-  isNumberInput,
+  inputsOf,
+  isInputValue,
   type IndicatorId,
   type InputSpec,
+  type Inputs,
   type InputValue,
 } from '../../chart/indicatorDefs';
 import { LINE_DASH, type LineDash } from '../../chart/drawings';
@@ -93,9 +95,10 @@ export type Calc = { op: CalcOp; series: string; fill?: true };
 /**
  * 指标:本图层画的不是 series 本身,而是对它算的指标(EMA 一组、布林带、MACD、RSI、攻防;计算见 chart/indicatorDefs)。
  * 同 TradingView 布局里的指标实例:只存 id + 参数,不存代码、不存算出来的数。
- * periods 只给 EMA / RSI(缺省用默认那组);inputs 只存改过的参数(按指标的 schema 校验)
+ * inputs 只存改过的参数(按指标的 schema 校验);hiddenPlots = 单独藏起来的几样(plot key)。
+ * 第二版前周期存在 indicator.periods,载入时并进 inputs.periods(见 withInputs)
  */
-export type Indicator = { id: IndicatorId; periods?: number[]; inputs?: Record<string, InputValue> };
+export type Indicator = { id: IndicatorId; inputs?: Inputs; hiddenPlots?: string[] };
 
 /** 画线的锚点:日期 + 所属图层那条序列的数值。不存第几根 K 线:换周 / 月线下标就变了,线会跑位 */
 export type DrawingPoint = { time: string; value: number };
@@ -435,7 +438,7 @@ export function canAddIndicator(l: Layer, id: IndicatorId): boolean {
 
 /**
  * 这条线已经加过这个指标了(按源序列 + 计算 + 平移认,振荡类在别的格也算):不再加第二层。
- * EMA / RSI 一层就能写多个周期,改参数去那一层的「数据」页;布林带、MACD、成交量参数固定,两层就是画两遍一样的
+ * 一条线每种指标只加一层:参数在那一层的「数据」页改
  */
 export function hasIndicator(doc: ChartDoc, l: Layer, id: IndicatorId): boolean {
   return indicatorLayersOf(doc, l, id).length > 0;
@@ -452,13 +455,47 @@ export function removeIndicator(doc: ChartDoc, layerId: string, id: IndicatorId)
   return src ? indicatorLayersOf(doc, src, id).reduce((d, l) => removeLayer(d, l.id), doc) : doc;
 }
 
-/** 改指标的周期(EMA / RSI);undefined = 回到默认那组;周期非法(重复等)不改 */
-export function setIndicatorPeriods(doc: ChartDoc, layerId: string, periods: number[] | undefined): ChartDoc {
-  const l = findLayer(doc, layerId)?.layer;
-  const next = l?.indicator && { id: l.indicator.id, ...(periods && { periods }) };
-  if (!next || !isIndicator(next)) return doc;
+/**
+ * 改一个参数:value = undefined 清掉回默认。不合 schema 的值不改文档(输入框会退回原值;数值越界由调用方先 clampInput)。
+ * 其余参数和显隐原样保留。sevenDay = 整张图都是 7×24(layerPoints 的 allSevenDay,这里引不了,由调用方算):
+ * EMA 缺省那组会自动带 365 年线,判「值没变」要和用户看到的那组比
+ */
+export function setIndicatorInput(
+  doc: ChartDoc,
+  layerId: string,
+  key: string,
+  value: InputValue | undefined,
+  sevenDay = false,
+): ChartDoc {
+  const ind = findLayer(doc, layerId)?.layer.indicator;
+  const spec: InputSpec | undefined = ind && INDICATORS[ind.id].inputs?.[key];
+  if (!ind || !spec) return doc;
+  if (value !== undefined && !(spec.kind === 'series' ? isSeriesId(value) : isInputValue(spec, value))) return doc;
+  // 值没变不改文档:点进输入框没改就失焦也会提交,不拦的话缺省值被写成「改过」、撤销记录多一步空操作
+  const shown = inputsOf(ind.id, ind.inputs, sevenDay)[key];
+  if (value === undefined ? ind.inputs?.[key] === undefined : JSON.stringify(value) === JSON.stringify(shown))
+    return doc;
 
-  return setLayerField(doc, layerId, 'indicator', next);
+  const rest = Object.entries(ind.inputs ?? {}).filter(([k]) => k !== key);
+  const inputs: Inputs = Object.fromEntries(value === undefined ? rest : [...rest, [key, value]]);
+  // 改了周期,单独藏着的那条可能已不在:清掉,不然加回来时默认就是藏的、勾选框里还看不见。
+  // 这里不知道图是不是 7×24(EMA 会自动带 365 年线),两种都算在
+  const keys = new Set(
+    [false, true].flatMap((sevenDay) => INDICATORS[ind.id].plots(inputsOf(ind.id, inputs, sevenDay)).map((p) => p.key)),
+  );
+  const hiddenPlots = ind.hiddenPlots?.filter((k) => keys.has(k));
+
+  return setLayerField(doc, layerId, 'indicator', { ...ind, inputs, hiddenPlots });
+}
+
+/** 单独藏 / 显示指标的一样(plot key);整个指标的显隐仍是图层的 hidden */
+export function setPlotHidden(doc: ChartDoc, layerId: string, key: string, hidden: boolean): ChartDoc {
+  const ind = findLayer(doc, layerId)?.layer.indicator;
+  // 已经是这个状态:不改文档(不多一步撤销)
+  if (!ind || (ind.hiddenPlots ?? []).includes(key) === hidden) return doc;
+
+  const rest = (ind.hiddenPlots ?? []).filter((k) => k !== key);
+  return setLayerField(doc, layerId, 'indicator', { ...ind, hiddenPlots: hidden ? [...rest, key] : rest });
 }
 
 export function removeLayer(doc: ChartDoc, layerId: string): ChartDoc {
@@ -982,43 +1019,41 @@ function isCalc(x: unknown): x is Calc {
   );
 }
 
-// 周期:1~1000 的整数,1~10 个、不重复(重复会展开出同 id 的两条子线);布林带 / MACD 参数固定,不收 periods。
-// 参数这里不拦:整个字段写坏(不是对象)或逐项不合 schema,都在 canonicalLayer 里丢掉回默认(同留白 / 坏画线,不整张拒收)
+// 旧写法 periods(第二版前):写坏了仍整张拒收(行为照旧),合法的在 canonicalLayer 里并进 inputs。
+// inputs 这里不拦:整个字段写坏或逐项不合 schema,都在 canonicalLayer 里丢掉回默认(同留白 / 坏画线,不整张拒收)
 function isIndicator(x: unknown): x is Indicator {
   if (!isObj(x) || typeof x.id !== 'string' || !Object.hasOwn(INDICATORS, x.id)) return false;
-  const def = INDICATORS[x.id as IndicatorId];
+  const periods = INDICATORS[x.id as IndicatorId].inputs?.periods;
 
-  return x.periods === undefined || isPeriods(def.periods, x.periods);
-}
-
-function isPeriods(defaults: number[] | undefined, x: unknown): boolean {
-  return (
-    !!defaults &&
-    Array.isArray(x) &&
-    x.length > 0 &&
-    x.length <= 10 &&
-    x.every((n) => isInt(n, 1, 1000)) &&
-    new Set(x).size === x.length
-  );
+  return x.periods === undefined || (!!periods && isInputValue(periods, x.periods));
 }
 
 /**
  * 参数逐项过 schema:未定义的键(Object.hasOwn,原型链上的 toString 之类不算)、越界 / 类型错的值、坏序列 id 丢掉回默认;
  * 全丢光返回 undefined(不带 inputs 字段)。以后收窄参数范围,旧存档照样能开
  */
-function validInputs(id: IndicatorId, x: Record<string, unknown>): Record<string, InputValue> | undefined {
+function validInputs(id: IndicatorId, x: Record<string, unknown>): Inputs | undefined {
   const spec: Record<string, InputSpec> = INDICATORS[id].inputs ?? {};
   const kept = Object.entries(x).filter(
-    ([k, v]) => Object.hasOwn(spec, k) && (spec[k].kind === 'series' ? isSeriesId(v) : isNumberInput(spec[k], v)),
+    ([k, v]) => Object.hasOwn(spec, k) && (spec[k].kind === 'series' ? isSeriesId(v) : isInputValue(spec[k], v)),
   );
 
-  return kept.length ? (Object.fromEntries(kept) as Record<string, InputValue>) : undefined;
+  return kept.length ? (Object.fromEntries(kept) as Inputs) : undefined;
 }
 
-/** 规范化后的 inputs 字段:有合法的才带 */
-function withInputs(ind: Indicator): { inputs?: Record<string, InputValue> } {
+/** 规范化后的 hiddenPlots:只留字符串、去重,空了不带 */
+function withHiddenPlots(ind: Indicator): { hiddenPlots?: string[] } {
+  const keys = Array.isArray(ind.hiddenPlots) ? [...new Set(ind.hiddenPlots.filter(isStr))] : [];
+  return keys.length ? { hiddenPlots: keys } : {};
+}
+
+/** 规范化后的 inputs 字段:旧写法 periods 并进来(inputs 里写了的优先),有合法的才带 */
+function withInputs(ind: Indicator): { inputs?: Inputs } {
+  const legacy = (ind as { periods?: unknown }).periods;
   // 类型上是对象,但 JSON 里可能是 null / 数组 / 字符串(isIndicator 不拦)
-  const inputs = isObj(ind.inputs) ? validInputs(ind.id, ind.inputs) : undefined;
+  const raw = { ...(legacy !== undefined && { periods: legacy }), ...(isObj(ind.inputs) ? ind.inputs : {}) };
+  const inputs = validInputs(ind.id, raw);
+
   return inputs ? { inputs } : {};
 }
 
@@ -1185,13 +1220,7 @@ function canonicalLayer(l: Layer): Layer {
     ...(l.refLines ? { refLines: l.refLines.map(canonicalRefLine) } : {}),
     ...(l.percentile ? { percentile: canonicalPercentile(l.percentile) } : {}),
     ...(l.indicator
-      ? {
-          indicator: {
-            id: l.indicator.id,
-            ...(l.indicator.periods && { periods: [...l.indicator.periods] }),
-            ...withInputs(l.indicator),
-          },
-        }
+      ? { indicator: { id: l.indicator.id, ...withInputs(l.indicator), ...withHiddenPlots(l.indicator) } }
       : {}),
     // 改成标记图层(setLayerRender 换成竖线 / 色带)时画线跟着丢:留着的话存档下次校验不过,整张图都载不回来
     ...(l.drawings?.length && !isMarkLayer(l) ? { drawings: l.drawings.map(canonicalDrawing) } : {}),

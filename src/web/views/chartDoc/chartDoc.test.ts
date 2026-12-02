@@ -32,7 +32,8 @@ import {
   addIndicator,
   hasIndicator,
   removeIndicator,
-  setIndicatorPeriods,
+  setIndicatorInput,
+  setPlotHidden,
   findLayer,
   addDrawing,
   allDrawings,
@@ -643,15 +644,83 @@ describe('指标图层', () => {
     expect(addIndicator(vol, 'l1', 'ema')).toBe(vol);
   });
 
-  test('改周期写进 indicator.periods;清空回默认;非指标图层不动', () => {
+  test('改参数写进 indicator.inputs,只存改过的;清掉回默认;不合 schema 的不改;非指标图层不动', () => {
     const doc = addIndicator(base, 'l1', 'ema');
     const id = doc.panes[0].layers[1].id;
-    expect(findLayer(setIndicatorPeriods(doc, id, [10, 30]), id)?.layer.indicator).toEqual({
+    const set = setIndicatorInput(doc, id, 'periods', [10, 30]);
+    expect(findLayer(set, id)?.layer.indicator).toEqual({ id: 'ema', inputs: { periods: [10, 30] } });
+    expect(findLayer(setIndicatorInput(set, id, 'periods', undefined), id)?.layer.indicator).toEqual({ id: 'ema' });
+    expect(setIndicatorInput(doc, id, 'periods', [5, 5])).toBe(doc);
+    expect(setIndicatorInput(doc, id, 'nope', 3)).toBe(doc);
+    expect(setIndicatorInput(doc, 'l1', 'periods', [10])).toBe(doc);
+  });
+
+  test('改一个参数不丢别的参数(第一版 setIndicatorPeriods 会丢 inputs;显隐的保留在按 plot 显隐那条测)', () => {
+    const doc = addIndicator(base, 'l1', 'macd');
+    // MACD 新开一格,按「带指标的那层」找 id
+    const id = doc.panes.flatMap((p) => p.layers).find((x) => x.indicator)?.id ?? '';
+    const a = setIndicatorInput(doc, id, 'fast', 5);
+    const b = setIndicatorInput(a, id, 'slow', 30);
+    expect(findLayer(b, id)?.layer.indicator).toEqual({ id: 'macd', inputs: { fast: 5, slow: 30 } });
+  });
+
+  test('值没变不改文档:点进输入框没改就失焦(缺省值不写成「改过」)、填回同样的值、重复设同一显隐,都不多一步撤销', () => {
+    const doc = addIndicator(base, 'l1', 'macd');
+    const id = doc.panes.flatMap((p) => p.layers).find((x) => x.indicator)?.id ?? '';
+    expect(setIndicatorInput(doc, id, 'fast', 12)).toBe(doc);
+    expect(setIndicatorInput(doc, id, 'fast', undefined)).toBe(doc);
+    const five = setIndicatorInput(doc, id, 'fast', 5);
+    expect(setIndicatorInput(five, id, 'fast', 5)).toBe(five);
+    expect(setPlotHidden(doc, id, 'hist', false)).toBe(doc);
+    const hid = setPlotHidden(doc, id, 'hist', true);
+    expect(setPlotHidden(hid, id, 'hist', true)).toBe(hid);
+  });
+
+  test('7×24 图:「值没变」按实际显示的周期(默认那组 + 自动 365 年线)比,不按 schema 缺省值', () => {
+    const doc = addIndicator(base, 'l1', 'ema');
+    const id = doc.panes[0].layers[1].id;
+    const shown = [5, 20, 50, 144, 169, 200, 365];
+    // 原样提交显示的那组:没变,不写死(写死了会关掉年线只在日线画的规矩,周线冒出 365 周 EMA)
+    expect(setIndicatorInput(doc, id, 'periods', shown, true)).toBe(doc);
+    // 删掉 365:是改了,要写进去(和 schema 缺省值相同也照写)
+    const no365 = setIndicatorInput(doc, id, 'periods', [5, 20, 50, 144, 169, 200], true);
+    expect(findLayer(no365, id)?.layer.indicator).toEqual({
       id: 'ema',
-      periods: [10, 30],
+      inputs: { periods: [5, 20, 50, 144, 169, 200] },
     });
-    expect(findLayer(setIndicatorPeriods(doc, id, undefined), id)?.layer.indicator).toEqual({ id: 'ema' });
-    expect(setIndicatorPeriods(doc, 'l1', [10])).toBe(doc);
+    // 工作日图上照旧:缺省值就是显示的那组
+    expect(setIndicatorInput(doc, id, 'periods', [5, 20, 50, 144, 169, 200], false)).toBe(doc);
+  });
+
+  test('改周期后单独藏的那条已不在了,hiddenPlots 跟着清掉(不然加回来时默认就是藏的,勾选框里还看不见)', () => {
+    const doc = addIndicator(base, 'l1', 'ema');
+    const id = doc.panes[0].layers[1].id;
+    const hid = setPlotHidden(doc, id, 'ema20', true);
+    const changed = setIndicatorInput(hid, id, 'periods', [5, 30]);
+    expect(findLayer(changed, id)?.layer.indicator).toEqual({ id: 'ema', inputs: { periods: [5, 30] } });
+    // 清回默认那组:7×24 图上会自动带 365 年线,藏着的 ema365 照留(这里不知道是不是 7×24,两种都算在)
+    const custom = setPlotHidden(setIndicatorInput(doc, id, 'periods', [10]), id, 'ema365', true);
+    const reset = setIndicatorInput(custom, id, 'periods', undefined);
+    expect(findLayer(reset, id)?.layer.indicator).toEqual({ id: 'ema', hiddenPlots: ['ema365'] });
+  });
+
+  test('按 plot 显隐:写进 hiddenPlots,再显示就去掉;不动参数;改参数也不丢显隐;往返不变', () => {
+    const added = addIndicator(base, 'l1', 'macd');
+    const id = added.panes.flatMap((p) => p.layers).find((x) => x.indicator)?.id ?? '';
+    const doc = setIndicatorInput(added, id, 'fast', 5);
+    const hid = setPlotHidden(doc, id, 'hist', true);
+    expect(findLayer(hid, id)?.layer.indicator).toEqual({ id: 'macd', inputs: { fast: 5 }, hiddenPlots: ['hist'] });
+    expect(parseChartDoc(JSON.parse(JSON.stringify(hid)))).toEqual(hid);
+    expect(findLayer(setPlotHidden(hid, id, 'hist', false), id)?.layer.indicator).toEqual({
+      id: 'macd',
+      inputs: { fast: 5 },
+    });
+    expect(setPlotHidden(doc, 'l1', 'hist', true)).toBe(doc);
+    expect(findLayer(setIndicatorInput(hid, id, 'slow', 30), id)?.layer.indicator).toEqual({
+      id: 'macd',
+      inputs: { fast: 5, slow: 30 },
+      hiddenPlots: ['hist'],
+    });
   });
 
   test('JSON 校验:认识的指标 id、周期是 1~1000 的整数(最多 10 个);导出再导入原样不变', () => {
@@ -669,6 +738,14 @@ describe('指标图层', () => {
       ],
     });
     expect(parseChartDoc(withInd({ id: 'ema', periods: [5, 20] }))).not.toBeNull();
+    // 旧存档(第二版前)把周期写在 indicator.periods:载入时并进 inputs.periods;inputs 里写了的优先
+    expect(parseChartDoc(withInd({ id: 'ema', periods: [5, 20] }))?.panes[0].layers[0].indicator).toEqual({
+      id: 'ema',
+      inputs: { periods: [5, 20] },
+    });
+    expect(
+      parseChartDoc(withInd({ id: 'ema', periods: [5], inputs: { periods: [9] } }))?.panes[0].layers[0].indicator,
+    ).toEqual({ id: 'ema', inputs: { periods: [9] } });
     expect(parseChartDoc(withInd({ id: 'kdj' }))).toBeNull();
     expect(parseChartDoc(withInd({ id: 'ema', periods: [0] }))).toBeNull();
     expect(parseChartDoc(withInd({ id: 'ema', periods: [] }))).toBeNull();
@@ -714,12 +791,6 @@ describe('指标图层', () => {
     [3, null, [1], 'x'].forEach((inputs) => {
       expect(parsed({ id: 'attackDefense', inputs })).toEqual({ id: 'attackDefense' });
     });
-  });
-
-  test('改周期:非法的(重复)不改', () => {
-    const doc = addIndicator(base, 'l1', 'ema');
-    const id = doc.panes[0].layers[1].id;
-    expect(setIndicatorPeriods(doc, id, [5, 5])).toBe(doc);
   });
 
   test('叠加对比里被对齐的 B 腿:叠加类指标挂不上去(会拆掉叠加),振荡类照加;指标不再套指标', () => {

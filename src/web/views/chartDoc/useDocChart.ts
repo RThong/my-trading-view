@@ -19,6 +19,7 @@ import {
   type ISeriesMarkersPluginApi,
   type SeriesMarker,
   type ISeriesApi,
+  type LineWidth,
   type SeriesDataItemTypeMap,
   type SeriesDefinition,
   type SeriesType,
@@ -56,6 +57,7 @@ import {
   positiveScale,
   expandIndicators,
   isPlotLayer,
+  plotSpecOf,
   isVolumePlot,
   layerMarks,
   plotId,
@@ -213,7 +215,7 @@ function seriesOptions(layer: Layer, pane: Pane, fitTargets: Set<string>) {
     return {
       priceScaleId: layer.scale,
       visible: !hidden,
-      lastValueVisible: !hidden && !isPlotLayer(layer),
+      lastValueVisible: !hidden && (!isPlotLayer(layer) || !!plotSpecOf(layer)?.priceLabel),
       base: 0,
       autoscaleInfoProvider,
     };
@@ -228,8 +230,9 @@ function seriesOptions(layer: Layer, pane: Pane, fitTargets: Set<string>) {
     priceScaleId: layer.scale,
     visible: !hidden || fitTargets.has(layer.id),
     lineVisible: !hidden,
-    // 指标子线(EMA 一组、布林带四条…)不出右轴最新值标签:十来个标签会把现货自己的价签埋掉,读数看图例(同旧期权页)
-    lastValueVisible: !hidden && !isPlotLayer(layer),
+    // 指标子线(EMA 一组、布林带四条…)缺省不出右轴最新值标签:十来个标签会把现货自己的价签埋掉,读数看图例(同旧期权页);
+    // plot 定义里开了 priceLabel 的(攻防的比值、均线)照出
+    lastValueVisible: !hidden && (!isPlotLayer(layer) || !!plotSpecOf(layer)?.priceLabel),
     crosshairMarkerVisible: !hidden,
     autoscaleInfoProvider,
   };
@@ -239,8 +242,14 @@ function createLayerSeries(chart: IChartApi, layer: Layer, opts: object, paneInd
   const kind = drawnKind(layer);
   const s = chart.addSeries(
     KINDS[kind].def,
-    // 指标子线画细线(1px,同旧期权页),让主线 / 蜡烛压得住
-    { ...opts, ...(kind === 'line' && { lineWidth: isPlotLayer(layer) ? 1 : 2 }), priceLineVisible: false },
+    // 指标子线缺省画细线(1px,同旧期权页),让主线 / 蜡烛压得住;plot 定义里写了线宽的照写的
+    {
+      ...opts,
+      ...(kind === 'line' && {
+        lineWidth: (isPlotLayer(layer) ? (plotSpecOf(layer)?.linewidth ?? 1) : 2) as LineWidth,
+      }),
+      priceLineVisible: false,
+    },
     paneIndex,
   );
   if (isMarkLayer(layer)) fullHeightScale(s);
@@ -536,19 +545,23 @@ export function useDocChart(
   }, []);
 
   // 布林带通道填色:挂在声明了 fillTo 的那条子线上(lw-charts 没有原生线间填充,见 chart/primitives/bandFill)。
-  // 隐藏的图层不填;子线被删了重建(换画法)时旧图元跟着旧 series 没了,重新挂
+  // 隐藏的图层不填,单独藏了上 / 下轨的也不填;子线被删了重建(换画法)时旧图元跟着旧 series 没了,重新挂
   const fillsRef = useRef(new Map<string, { s: ISeriesApi<SeriesType>; prim: BandFillPrimitive }>());
   useEffect(() => {
     const fills = fillsRef.current;
     const wanted = doc.panes
       .flatMap((p) => p.layers)
-      .flatMap((l) =>
-        l.hidden
-          ? []
-          : plotsOf(l, allSevenDay(doc)).flatMap((pl) =>
-              pl.fillTo ? [{ id: plotId(l, pl), other: `${l.id}#${pl.fillTo.key}`, color: pl.fillTo.color }] : [],
-            ),
-      );
+      .flatMap((l) => {
+        if (l.hidden) return [];
+
+        const off = new Set(l.indicator?.hiddenPlots ?? []);
+        // 单独藏了上轨或下轨:填色夹在两条轨之间,少一条就不画
+        return plotsOf(l, allSevenDay(doc)).flatMap((pl) =>
+          pl.fillTo && !off.has(pl.key) && !off.has(pl.fillTo.key)
+            ? [{ id: plotId(l, pl), other: `${l.id}#${pl.fillTo.key}`, color: pl.fillTo.color }]
+            : [],
+        );
+      });
     const wantedIds = new Set(wanted.map((w) => w.id));
     [...fills].forEach(([id, f]) => {
       const live = seriesRef.current.get(id) === f.s;
