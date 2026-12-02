@@ -13,6 +13,8 @@
  *
  * 用法(首项减其余):subtractAligned([a, b, c]) = a − b − c。
  */
+import { ema } from '../../shared/indicators/ta';
+
 export type Point = { date: string; value: number };
 
 /**
@@ -379,4 +381,23 @@ export function adLine(adv: Point[], dec: Point[]): Point[] {
     total += p.value - d;
     return [{ date: p.date, value: total }];
   });
+}
+
+/**
+ * McClellan 振荡(比例调整版):每天净上涨比 (上涨 − 下跌) / (上涨 + 下跌) × 1000,取 19 日 EMA − 39 日 EMA
+ * (α = 2/(n+1),即经典的 10% / 5% 平滑)。比例调整剥掉了成分数,纳指 101 只与标普 503 只可以放在同一把尺子上。
+ * EMA 用 shared/indicators/ta 的 ema(前 n 天简单平均起算),第 39 天起出点。0 上方 = 上涨家数在加速占优。
+ * 上涨 + 下跌 = 0 的日子(全平盘)跳过,不除零。
+ */
+export function mcclellan(adv: Point[], dec: Point[]): Point[] {
+  const decBy = new Map(dec.map((p) => [p.date, p.value]));
+  const ratios = adv.flatMap((p) => {
+    const d = decBy.get(p.date);
+    return d === undefined || p.value + d === 0
+      ? []
+      : [{ time: p.date, close: ((p.value - d) / (p.value + d)) * 1000 }];
+  });
+  const fast = new Map(ema(ratios, 19).map((p) => [p.time, p.value]));
+
+  return ema(ratios, 39).map((slow) => ({ date: slow.time, value: fast.get(slow.time)! - slow.value }));
 }

@@ -71,6 +71,20 @@ function daily(category: SeriesCategory, label: string, unit?: string, aliases?:
   };
 }
 
+// 指数宽度序列(market-breadth-data)共用的搜索别名
+const BREADTH = ['breadth', '宽度', '市场宽度'];
+
+/** 标普某行业成分股 200 日线上方占比;行业是 Morningstar 式分类(与 GICS 大体对应、不全同),英文名也进别名。 */
+function sector200(cn: string, en: string): SeriesMeta {
+  return daily('估值·结构', `标普 500 ${cn}股 200 日线上方占比`, '%', [
+    ...BREADTH,
+    '行业',
+    'sector',
+    en.toLowerCase(),
+    '200dma',
+  ]);
+}
+
 export const SERIES_META: Record<RegimeSeries, SeriesMeta> = {
   // ── 资产
   qqq: daily('资产', 'QQQ 纳指 100', '$', ['纳指', 'nasdaq']),
@@ -365,6 +379,29 @@ export const SERIES_META: Record<RegimeSeries, SeriesMeta> = {
   pcIndexMa20: daily('情绪·持仓', 'Cboe 指数认沽认购比 20 日均线', undefined, ['put/call', 'pcr']),
   pcIndexMa63: daily('情绪·持仓', 'Cboe 指数认沽认购比 3 个月均线', undefined, ['put/call', 'pcr']),
   nyseAdLine: daily('估值·结构', 'NYSE 涨跌线', '家', ['advance decline', 'a/d', '广度', 'breadth', 'nyad']),
+  spxPctAbove50: daily('估值·结构', '标普 500 成分股 50 日线上方占比', '%', [...BREADTH, 's5fi', '50dma']),
+  spxPctAbove200: daily('估值·结构', '标普 500 成分股 200 日线上方占比', '%', [...BREADTH, 's5th', '200dma']),
+  spxNewHighs52w: daily('估值·结构', '标普 500 成分股 52 周新高家数', '家', [...BREADTH, 'new high', '新高']),
+  spxNewLows52w: daily('估值·结构', '标普 500 成分股 52 周新低家数', '家', [...BREADTH, 'new low', '新低']),
+  spxAdLine: daily('估值·结构', '标普 500 成分股涨跌线', '家', [...BREADTH, 'advance decline', 'a/d']),
+  spxMcClellan: daily('估值·结构', '标普 500 McClellan 振荡(比例调整)', undefined, [...BREADTH, 'mcclellan', 'nymo']),
+  ndxPctAbove50: daily('估值·结构', '纳指 100 成分股 50 日线上方占比', '%', [...BREADTH, 'ndfi', '50dma']),
+  ndxPctAbove200: daily('估值·结构', '纳指 100 成分股 200 日线上方占比', '%', [...BREADTH, 'ndth', '200dma']),
+  ndxNewHighs52w: daily('估值·结构', '纳指 100 成分股 52 周新高家数', '家', [...BREADTH, 'new high', '新高']),
+  ndxNewLows52w: daily('估值·结构', '纳指 100 成分股 52 周新低家数', '家', [...BREADTH, 'new low', '新低']),
+  ndxAdLine: daily('估值·结构', '纳指 100 成分股涨跌线', '家', [...BREADTH, 'advance decline', 'a/d']),
+  ndxMcClellan: daily('估值·结构', '纳指 100 McClellan 振荡(比例调整)', undefined, [...BREADTH, 'mcclellan']),
+  spxSecTech200: sector200('科技', 'Technology'),
+  spxSecHealth200: sector200('医疗', 'Healthcare'),
+  spxSecFin200: sector200('金融', 'Financial Services'),
+  spxSecConsCyc200: sector200('可选消费', 'Consumer Cyclical'),
+  spxSecConsDef200: sector200('必需消费', 'Consumer Defensive'),
+  spxSecInd200: sector200('工业', 'Industrials'),
+  spxSecEnergy200: sector200('能源', 'Energy'),
+  spxSecMaterials200: sector200('原材料', 'Basic Materials'),
+  spxSecRealEstate200: sector200('房地产', 'Real Estate'),
+  spxSecUtilities200: sector200('公用事业', 'Utilities'),
+  spxSecComm200: sector200('通信服务', 'Communication Services'),
   cftcJpy: { label: 'CFTC 日元净持仓', category: '情绪·持仓', freq: '周', unit: '张', aliases: ['cot', '日元'] },
   gex: daily('情绪·持仓', '做市商 Gamma 敞口 GEX (Squeezemetrics,每 SPX 点)', '亿美元', [
     'gamma',
@@ -651,6 +688,10 @@ export const DERIVED: Partial<Record<RegimeSeries, 'calc' | 'server'>> = {
   pcIndexMa20: 'server',
   pcIndexMa63: 'server',
   nyseAdLine: 'server', // WSJ 每天上涨 − 下跌家数的累加
+  spxAdLine: 'server', // market-breadth-data 每天上涨 − 下跌家数从 1996 起累加
+  ndxAdLine: 'server',
+  spxMcClellan: 'server', // (上涨 − 下跌) / (上涨 + 下跌) × 1000 的 19 日 − 39 日 EMA
+  ndxMcClellan: 'server',
   reserves: 'server', // 源是百万美元,÷1000 换成十亿美元(乘常数)
   initialClaims: 'server', // 人 → 千人,周六改标周五
   continuingClaims: 'server',

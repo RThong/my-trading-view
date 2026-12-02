@@ -32,6 +32,7 @@ import { fetchKcPrs } from '../fetchers/kcFedPrs';
 import { fetchCabinetCi } from '../fetchers/cabinetCi';
 import { fetchCflmi } from '../fetchers/chicagoLmi';
 import { fetchGex } from '../fetchers/squeezemetrics';
+import { type BreadthField, fetchBreadth, fetchSectorPct200 } from '../fetchers/marketBreadth';
 import { fetchLme3m } from '../fetchers/westmetall';
 import { realizedVol } from '../analytics/vrp';
 import { fetchBtcVolume } from '../fetchers/binanceVolume';
@@ -52,6 +53,8 @@ import {
   monthlyAnnualizedPct,
   releaseMarkers,
   eqwDdSpread,
+  adLine,
+  mcclellan,
   type Point,
 } from '../analytics/regime';
 import type { RegimeSeries, FundSeries, SeriesKey, RegimeOhlcKey } from '../../shared/regimeSeries';
@@ -89,6 +92,21 @@ const regimeCache = createSwrCache<RegimeCached>({
   snapshotPath: resolve(PROJECT_ROOT, 'data', 'cache', 'regime.json.gz'),
   load: (prev) => fetchFresh(prev ?? undefined),
 });
+
+/** market-breadth-data 行业文件里的行业名(Morningstar 式 11 个)→ 对外序列名。数据集新增 / 改名行业时这里要跟着改。 */
+const SECTOR_200 = {
+  Technology: 'spxSecTech200',
+  Healthcare: 'spxSecHealth200',
+  'Financial Services': 'spxSecFin200',
+  'Consumer Cyclical': 'spxSecConsCyc200',
+  'Consumer Defensive': 'spxSecConsDef200',
+  Industrials: 'spxSecInd200',
+  Energy: 'spxSecEnergy200',
+  'Basic Materials': 'spxSecMaterials200',
+  'Real Estate': 'spxSecRealEstate200',
+  Utilities: 'spxSecUtilities200',
+  'Communication Services': 'spxSecComm200',
+} as const satisfies Record<string, RegimeSeries>;
 
 // GEX 的滚动分位只随 6h 缓存里的 gex 变,按引用记住,别每次请求重算(约 3000 × 1260 次比较)
 let gexPctlMemo: { src: Point[]; out: Point[] } | null = null;
@@ -316,6 +334,11 @@ async function fetchFresh(prev: RegimeCached | undefined): Promise<{ value: Regi
   const cflmiP = fetchCflmi().catch(warnNull('芝加哥联储 CFLMI'));
   // Squeezemetrics GEX(2011 起日频,一个 CSV)
   const gexP = fetchGex().catch(warnNull('Squeezemetrics GEX'));
+  // 指数宽度(自建公开数据集 market-breadth-data,三个 JSON;解析器在字段 / 日期顺序对不上时抛错,同样出声)
+  const breadthSpxP = fetchBreadth('sp500').catch(warnNull('market-breadth-data 标普'));
+  const breadthNdxP = fetchBreadth('ndx100').catch(warnNull('market-breadth-data 纳指'));
+  // 行业文件只取 2018 起的 200 日线占比一列(读 CSV,见 fetchSectorPct200)
+  const breadthSecP = fetchSectorPct200(HISTORY_START_DATE).catch(warnNull('market-breadth-data 标普行业'));
   // LME 铜 3 个月官方价(Westmetall 按年页,2018 起逐年串行约 9 次请求)
   const lmeCopperP = fetchLme3m('LME_Cu_cash', Number(HISTORY_START_DATE.slice(0, 4))).catch(
     warnNull('Westmetall LME 铜'),
@@ -458,6 +481,9 @@ async function fetchFresh(prev: RegimeCached | undefined): Promise<{ value: Regi
     ci: ciP,
     cflmi: cflmiP,
     gex: gexP,
+    breadthSpx: breadthSpxP,
+    breadthNdx: breadthNdxP,
+    breadthSec: breadthSecP,
     lmeCopper: lmeCopperP,
     btcVolume: btcVolumeP,
     qqqBars: qqqBarsP,
@@ -521,6 +547,7 @@ async function fetchFresh(prev: RegimeCached | undefined): Promise<{ value: Regi
   const ci = await ciP;
   const cflmi = await cflmiP;
   const gex = await gexP;
+  const [breadthSpx, breadthNdx, breadthSec] = await Promise.all([breadthSpxP, breadthNdxP, breadthSecP]);
   const lmeCopper = await lmeCopperP;
   const btcVolume = await btcVolumeP;
   const [qqqBars, xlpBars, btcBars, btcClosed, densityRaw, valuation] = await Promise.all([
@@ -743,6 +770,41 @@ async function fetchFresh(prev: RegimeCached | undefined): Promise<{ value: Regi
   put('jpCgpiYoy', cgpi ? fromHistoryStart(monthlyAnnualizedPct(cgpi.PRCG20_2200000000, 12)) : undefined);
   put('jpCoreCoreCpiYoy', coreCoreCpi ?? undefined);
   put('gex', gex ? fromHistoryStart(gex) : undefined);
+  // 指数宽度:标普 1996 起、纳指 2024-03-18 起全给;涨跌线与 McClellan 先用全段算再出(预热与累加起点不受裁剪影响)
+  (
+    [
+      ['spx', breadthSpx],
+      ['ndx', breadthNdx],
+    ] as const
+  ).forEach(([prefix, rows]) => {
+    const col = (k: BreadthField) => rows?.map((r) => ({ date: r.date, value: r[k] }));
+    const adv = col('advancers');
+    const dec = col('decliners');
+
+    put(`${prefix}PctAbove50`, col('pct_above_50dma'));
+    put(`${prefix}PctAbove200`, col('pct_above_200dma'));
+    put(`${prefix}NewHighs52w`, col('new_high_52w'));
+    put(`${prefix}NewLows52w`, col('new_low_52w'));
+    put(`${prefix}AdLine`, adv && dec ? adLine(adv, dec) : undefined);
+    put(`${prefix}McClellan`, adv && dec ? mcclellan(adv, dec) : undefined);
+  });
+  // 标普各行业 200 日线上方占比:11 条,2018 起(控制 /api/regime 体积)。
+  // 行业名与 SECTOR_200 对不上(数据集改名 / 新增行业)要出声:否则只表现为某条 unavailable,
+  // 而且整轮永远不算完整、每 10 分钟重拉全部上游,却看不出原因
+  if (breadthSec) {
+    const known = new Set<string>(Object.keys(SECTOR_200));
+    const unknown = [...breadthSec.keys()].filter((name) => !known.has(name));
+    const absent = [...known].filter((name) => !breadthSec.has(name));
+
+    if (unknown.length || absent.length) {
+      console.warn(
+        `[regime] market-breadth-data 行业名对不上 SECTOR_200:多出 ${unknown.join(' / ') || '无'},缺 ${absent.join(' / ') || '无'}`,
+      );
+    }
+  }
+  Object.entries(SECTOR_200).forEach(([sector, out]) => {
+    put(out, breadthSec?.get(sector));
+  });
   put('lmeCopper3m', lmeCopper ? fromHistoryStart(lmeCopper) : undefined);
   // BTC 系列不截 2018(K 线 2012 起),成交额从源头 2017-08 起全给
   put('btcVolume', btcVolume ?? undefined);

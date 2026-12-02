@@ -1,5 +1,6 @@
 import { test, expect } from 'bun:test';
 import {
+  mcclellan,
   subtractAligned,
   subtractAt,
   drawdownPct,
@@ -520,4 +521,26 @@ test('yoyPctWeekly 容差:去年那周因假日挪到周四也能对上,且优�
   expect(loose.map((p) => p.date)).toEqual(['2026-03-20', '2026-11-07']);
   expect(loose[0].value).toBeCloseTo(10, 9);
   expect(loose[1].value).toBeCloseTo(-91.191191, 4); // 88 / 999 − 1
+});
+
+test('mcclellan:比例调整的净上涨比取 19 日 − 39 日 EMA,第 39 天起出点', () => {
+  const day = (i: number) => new Date(Date.UTC(2026, 0, 1) + i * 864e5).toISOString().slice(0, 10);
+  // 前 39 天涨跌各半(比例 0),之后连续 10 天全涨(比例 +1000)
+  const adv = Array.from({ length: 49 }, (_, i) => ({ date: day(i), value: i < 39 ? 50 : 100 }));
+  const dec = adv.map((p, i) => ({ date: p.date, value: i < 39 ? 50 : 0 }));
+  const out = mcclellan(adv, dec);
+
+  expect(out).toHaveLength(11);
+  expect(out[0]).toEqual({ date: day(38), value: 0 });
+  // 全涨之后快线升得比慢线快 → 振荡转正且递增
+  expect(out[1].value).toBeCloseTo(1000 * (0.1 - 0.05), 6);
+  expect(out.at(-1)!.value).toBeGreaterThan(out[1].value);
+
+  // 上涨 + 下跌 = 0 的日子(第 20 天)跳过,不除零:输出少一天、全是有限数
+  const advZ = adv.map((p, i) => (i === 20 ? { ...p, value: 0 } : p));
+  const decZ = dec.map((p, i) => (i === 20 ? { ...p, value: 0 } : p));
+  const outZ = mcclellan(advZ, decZ);
+
+  expect(outZ).toHaveLength(out.length - 1);
+  expect(outZ.every((p) => Number.isFinite(p.value))).toBe(true);
 });

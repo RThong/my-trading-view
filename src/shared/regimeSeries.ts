@@ -169,6 +169,33 @@ export const REGIME_SERIES = [
   'cftcJpy',
   // Squeezemetrics GEX:做市商 SPX 期权 gamma 敞口(亿美元 / SPX 每 1 点),正 = 压波动、负 = 放大波动(伽马挤压那一侧)
   'gex',
+  // 指数宽度(自建公开数据集 market-breadth-data,点时成分、无幸存者偏差,读时现拉 JSON,见 fetchers/marketBreadth):
+  // 50 / 200 日线上方占比(%)、52 周新高 / 新低家数、涨跌线与 McClellan(服务端由涨跌家数算)。
+  // 标普 1996 起全给(长历史是这份数据的价值:2000 科网顶、2008);纳指 2024-03-18 起
+  'spxPctAbove50',
+  'spxPctAbove200',
+  'spxNewHighs52w',
+  'spxNewLows52w',
+  'spxAdLine',
+  'spxMcClellan',
+  'ndxPctAbove50',
+  'ndxPctAbove200',
+  'ndxNewHighs52w',
+  'ndxNewLows52w',
+  'ndxAdLine',
+  'ndxMcClellan',
+  // 标普各行业 200 日线上方占比(Morningstar 式 11 行业,1998 起;截 2018 起给,控制 /api/regime 体积)
+  'spxSecTech200',
+  'spxSecHealth200',
+  'spxSecFin200',
+  'spxSecConsCyc200',
+  'spxSecConsDef200',
+  'spxSecInd200',
+  'spxSecEnergy200',
+  'spxSecMaterials200',
+  'spxSecRealEstate200',
+  'spxSecUtilities200',
+  'spxSecComm200',
   // LME 铜 3 个月官方价(美元/吨,Westmetall 转载,读时现拉,见 fetchers/westmetall):全球铜价,替 COMEX HG=F(2025 关税溢价失真)
   'lmeCopper3m',
   // MOF 周度跨境证券流(52 周累计净买入,兆円,正 = 买超):carry 的资金流上游。
