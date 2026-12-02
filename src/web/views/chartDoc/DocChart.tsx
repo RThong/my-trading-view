@@ -29,21 +29,11 @@ type Props = {
   caption?: string;
   /** 初始窗口:缺省从 2018 起;期权页给 'common'(25Δ 是快照、今年才攒,从 2018 起它只剩右边一小条) */
   fit?: 'common' | { from: string };
-  /** 右下角「在编辑器中打开」按钮;自建 tab 里不给(那里的图有自己的编辑入口) */
-  openable?: boolean;
-  /** 图在可滚动的列表里(自建 tab):滚轮滚页面,⌘ + 滚轮 / 捏合才缩放图 */
+  /** 图在可滚动的列表里(看板):滚轮滚页面,⌘ + 滚轮 / 捏合才缩放图 */
   pageScroll?: boolean;
 };
 
-export function DocChart({
-  doc: builtin,
-  interval,
-  notes = [],
-  caption,
-  fit = FIT,
-  openable = true,
-  pageScroll = false,
-}: Props) {
+export function DocChart({ doc: builtin, interval, notes = [], caption, fit = FIT, pageScroll = false }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [doc, setDoc] = useState(builtin);
 
@@ -96,17 +86,15 @@ export function DocChart({
       />
       {/* 放在价格轴与时间轴交汇的右下角小方格里(lw-charts 那里不画东西),同编辑器收起侧栏的按钮。
           带过去的是当前看到的这份(眼睛按钮的显隐、拖过的格高都在),改的是副本 */}
-      {openable && (
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          onClick={() => openInEditor(doc)}
-          className="absolute right-1 bottom-0 z-10 text-neutral-500 hover:text-neutral-200"
-          title="在编辑器中打开(复制一份过去改,这里不受影响)"
-        >
-          <SquarePen />
-        </Button>
-      )}
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        onClick={() => openInEditor(doc)}
+        className="absolute right-1 bottom-0 z-10 text-neutral-500 hover:text-neutral-200"
+        title="在编辑器中打开(复制一份过去改,这里不受影响)"
+      >
+        <SquarePen />
+      </Button>
       {scrollHint && (
         <div className="pointer-events-none absolute inset-x-0 top-1/2 z-10 flex -translate-y-1/2 justify-center">
           <span className="rounded border border-neutral-700 bg-neutral-900 px-3 py-1.5 text-sm text-neutral-200 shadow-md">

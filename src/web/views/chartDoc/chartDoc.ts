@@ -183,7 +183,7 @@ export const MAX_MARGIN = 25;
  * 横轴可视区(YYYY-MM-DD,from < to)。打开 / 导入 / 出图时跳到这段(同 TradingView「Go to › Custom range」)。
  * to 缺省 = 到最新(有新数据时跟着往右走,不停在保存那天)。
  * 图表编辑 tab 里缩放归用户、不写回(用户定 2026-11-23,TradingView 也不把缩放位置存进图里);
- * 自建 tab 的图点「完成」时把当时看到的区间写进来(用户定 2026-11-29:打开时要回到编辑时看的那段)
+ * 看板里的图在文件里写了 range 就按它开(用户定 2026-11-29:打开时要回到编辑时看的那段)
  */
 export type ViewRange = { from: string; to?: string };
 

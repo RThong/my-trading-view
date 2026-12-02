@@ -758,7 +758,7 @@ describe('指标图层', () => {
     expect(parseChartDoc(markWithInd)).toBeNull();
   });
 
-  // 同留白 / 坏画线:不合法的参数只丢那一项(回默认),不整张拒收 —— 以后收窄参数范围,旧存档(自建 tab 在 localStorage)照样能开
+  // 同留白 / 坏画线:不合法的参数只丢那一项(回默认),不整张拒收 —— 以后收窄参数范围,旧存档(看板文件、编辑器 localStorage)照样能开
   test('JSON 校验:指标参数逐项过 schema,不合法的丢掉回默认;往返不变', () => {
     const withInd = (indicator: unknown) => ({
       v: 1,

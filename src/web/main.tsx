@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
+import { loadDashboard } from './pages/dashboard/dashboardFile';
 import { applyRenderTheme, RenderPage } from './pages/editor/RenderPage';
 import './styles.css';
 
@@ -8,4 +9,20 @@ import './styles.css';
 const render = location.pathname === '/render';
 if (render) applyRenderTheme();
 
-createRoot(document.getElementById('root')!).render(<StrictMode>{render ? <RenderPage /> : <App />}</StrictMode>);
+const root = createRoot(document.getElementById('root')!);
+
+// 看板先读完文件再挂(本机接口,几毫秒):地址栏里的看板视角要在首屏就能认出来
+if (render)
+  root.render(
+    <StrictMode>
+      <RenderPage />
+    </StrictMode>,
+  );
+else
+  loadDashboard().then((dashboard) =>
+    root.render(
+      <StrictMode>
+        <App dashboard={dashboard} />
+      </StrictMode>,
+    ),
+  );

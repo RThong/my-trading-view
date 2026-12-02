@@ -337,8 +337,8 @@ async function fetchFresh(prev: RegimeCached | undefined): Promise<{ value: Regi
   // 指数宽度(自建公开数据集 market-breadth-data,三个 JSON;解析器在字段 / 日期顺序对不上时抛错,同样出声)
   const breadthSpxP = fetchBreadth('sp500').catch(warnNull('market-breadth-data 标普'));
   const breadthNdxP = fetchBreadth('ndx100').catch(warnNull('market-breadth-data 纳指'));
-  // 行业文件只取 2018 起的 200 日线占比一列(读 CSV,见 fetchSectorPct200)
-  const breadthSecP = fetchSectorPct200(HISTORY_START_DATE).catch(warnNull('market-breadth-data 标普行业'));
+  // 行业文件只取 200 日线占比一列(读 CSV,见 fetchSectorPct200);从源头首年 1998 起全给,看得到 2000 科网顶、2008
+  const breadthSecP = fetchSectorPct200('1998-01-01').catch(warnNull('market-breadth-data 标普行业'));
   // LME 铜 3 个月官方价(Westmetall 按年页,2018 起逐年串行约 9 次请求)
   const lmeCopperP = fetchLme3m('LME_Cu_cash', Number(HISTORY_START_DATE.slice(0, 4))).catch(
     warnNull('Westmetall LME 铜'),
@@ -788,7 +788,7 @@ async function fetchFresh(prev: RegimeCached | undefined): Promise<{ value: Regi
     put(`${prefix}AdLine`, adv && dec ? adLine(adv, dec) : undefined);
     put(`${prefix}McClellan`, adv && dec ? mcclellan(adv, dec) : undefined);
   });
-  // 标普各行业 200 日线上方占比:11 条,2018 起(控制 /api/regime 体积)。
+  // 标普各行业 200 日线上方占比:11 条,1998 起(源头首年)。
   // 行业名与 SECTOR_200 对不上(数据集改名 / 新增行业)要出声:否则只表现为某条 unavailable,
   // 而且整轮永远不算完整、每 10 分钟重拉全部上游,却看不出原因
   if (breadthSec) {

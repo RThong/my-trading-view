@@ -184,7 +184,7 @@ export const REGIME_SERIES = [
   'ndxNewLows52w',
   'ndxAdLine',
   'ndxMcClellan',
-  // 标普各行业 200 日线上方占比(Morningstar 式 11 行业,1998 起;截 2018 起给,控制 /api/regime 体积)
+  // 标普各行业 200 日线上方占比(Morningstar 式 11 行业,1998 起全给)
   'spxSecTech200',
   'spxSecHealth200',
   'spxSecFin200',

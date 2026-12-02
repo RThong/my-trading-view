@@ -342,7 +342,7 @@ export function computeLayerData(
     if (drawnKind(l) === 'volume')
       return tint(interval === '1D' ? weekdaysOnly(raw(l), sevenDay) : periodSum(raw(l), interval));
     // 固定日线的指标取的是日线(见 layerRequest),图层本身这一项也按期取末值:和子线、别的线的周期键对齐
-    // (图例顶上的日期、自建 tab 存「贴右边」都按各项末点比)
+    // (图例顶上的日期按各项末点比)
     if (!isMarkLayer(l)) return dailyIndicator(l) ? periodLast(raw(l), interval) : raw(l);
     if (drawnKind(l) === 'background' && interval !== '1D') return EMPTY;
     return clipFrom(periodMax(raw(l), interval), from);

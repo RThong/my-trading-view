@@ -24,7 +24,7 @@ import { allSevenDay, layerRequests, useLayerData } from '../../views/chartDoc/l
 import { LayerList } from './components/LayerList';
 import { Legend } from '../../views/chartDoc/Legend';
 import { SeriesPicker } from './components/SeriesPicker';
-import { type DocStore, useChartDoc } from './hooks/useChartDoc';
+import { useChartDoc } from './hooks/useChartDoc';
 import { useCrosshairLegend } from '../../views/chartDoc/useCrosshairLegend';
 import { useDocChart } from '../../views/chartDoc/useDocChart';
 import { useAxisDecor } from '../../views/chartDoc/useAxisDecor';
@@ -40,15 +40,14 @@ import { useEditorShortcuts } from './hooks/useEditorShortcuts';
 import { useSnapshot } from './hooks/useSnapshot';
 import { ChartTitle } from './components/ChartTitle';
 import { useVisibleRange } from './hooks/useVisibleRange';
-import { useBindView } from './hooks/useBindView';
 import { useAxisMenu } from './hooks/useAxisMenu';
 
 // 图表编辑页:空白图上自己挑序列、分格叠放、把一条线叠到另一条上看劈叉。只负责组装 ——
 // 状态见 useChartDoc,取数见 views/chartDoc/useSeriesData,各图层最终数据见 layerPoints,渲染见 useDocChart。
 // 全部编辑状态就是 doc 这一份 JSON(右下角可查看)。
-export function ChartEditorPage({ interval, store }: { interval: Interval; store?: DocStore }) {
+export function ChartEditorPage({ interval }: { interval: Interval }) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const actions = useChartDoc(store);
+  const actions = useChartDoc();
   const { doc, load, toggleSeries, setStretches } = actions;
   const [showJson, setShowJson] = useState(false);
   // 分析区选中的 A / B(页面持有:扫描要额外取它们未平移的原序列)
@@ -70,7 +69,6 @@ export function ChartEditorPage({ interval, store }: { interval: Interval; store
   const axisDecor = useAxisDecor(containerRef, chartRef, seriesRef, doc, data);
   const { hoverTime, layout } = useCrosshairLegend(containerRef, chartRef, doc);
   const visibleRange = useVisibleRange(chartRef);
-  useBindView(chartRef, data, store?.bindView);
   const selectedLineRef = useLineDrag(containerRef, chartRef, seriesRef, doc);
   const plugins = usePluginSettings();
   const snapshot = useSnapshot(containerRef, chartRef, doc, data, layout, interval);

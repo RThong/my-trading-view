@@ -297,7 +297,7 @@ export function useDocChart(
   const alignedIntervalRef = useRef(interval);
   // 上次对准时文档的可视区:变了(导入 / 改 JSON 换了 range,数据已在缓存里、不会有新线到位)也要对准一次
   const alignedRangeRef = useRef<string | undefined>(undefined);
-  // 图还没有宽度时(挂在被盖住的页面里,如编辑器盖在自建 tab 上、数据又已在缓存)lw 会忽略 setVisibleRange,
+  // 图还没有宽度时(挂在被藏起来的 tab 里、数据又已在缓存)lw 会忽略 setVisibleRange,
   // 对准动作先存这里,等第一次有宽度再做(只在 effect / 回调里读写,不参与渲染)
   const pendingAlignRef = useRef<(() => void) | null>(null);
   // 时间轴占位序列(只有空白点、不画任何东西),见 timelineSlots;上次灌的 起点|终点|周期,没变就不重灌

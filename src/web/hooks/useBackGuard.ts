@@ -18,11 +18,8 @@ function isGuardState(state: unknown): boolean {
   return flagged(state, MARK);
 }
 
-/**
- * 停在最底下那条上时压一条守卫的(已在上面就不动)。自己也要压历史的地方(全屏编辑页)先调它:
- * 不然自己那条直接压在最底下那条上,从那里后退会落到最底下、被当成「要离开看板」
- */
-export function armGuard() {
+/** 停在最底下那条上时压一条守卫的(已在上面就不动) */
+function armGuard() {
   if (flagged(history.state, BASE)) history.pushState({ [MARK]: true }, '');
 }
 
@@ -37,7 +34,7 @@ export function useBackGuard(ask: Confirm) {
   });
 
   // layout effect:要赶在所有普通 effect 之前给最底下那条打标 —— 子组件的 effect 先跑,
-  // 直接打开编辑页链接时编辑页会先压一条历史,晚了就认不出最底下那条
+  // 哪个子组件将来在挂载时压历史,晚了就认不出最底下那条
   useLayoutEffect(() => {
     // 这个标签页里本来就没有上一页(新标签页直接打开;刷新前压过的那条不算):后退本来也离不开,
     // 拦了只会让 Safari 左滑白弹一次窗,点确定还走不了 —— 不拦(用户定)

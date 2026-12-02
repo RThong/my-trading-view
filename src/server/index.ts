@@ -6,6 +6,7 @@ import { regimeRoute } from './routes/regime';
 import { yieldCurveRoute } from './routes/yieldCurve';
 import { yahooRoute } from './routes/yahoo';
 import { seriesRoute } from './routes/series';
+import { dashboardRoute } from './routes/dashboard';
 
 const app = new Hono()
   .basePath('/api')
@@ -15,7 +16,8 @@ const app = new Hono()
   .route('/regime', regimeRoute)
   .route('/yield-curve', yieldCurveRoute)
   .route('/yahoo', yahooRoute)
-  .route('/series', seriesRoute);
+  .route('/series', seriesRoute)
+  .route('/dashboard', dashboardRoute());
 
 export default {
   // 端口可在 .env 配(API_PORT):多个 worktree 同时开 dev server 时错开
