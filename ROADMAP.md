@@ -508,6 +508,7 @@ TradingView
 - ~~L1-2 无前视约定写进 AGENTS.md~~ ✅ 2026-11-30
 
 **只能回家做（真实库在家里）**
+- **轮动阶段指标逐日对账**（2026-12-02 第三版交付时留的，约 5 分钟）：家里那台（有 HY 利差全历史）开着 dev server、美股休市时跑 `bun scripts/rotation-parity.ts`，前端「轮动阶段」指标与服务端 `/api/regime` 的 8 条 `rp*` 序列逐日比（当时三类、最终两类、确认、A 候选、分型的日期与值）。打印「全部一致」就删掉 `scripts/rotation-parity.ts`、把这条划掉，并在 [`docs/pine-like-indicators.md`](docs/pine-like-indicators.md) §7 第三版那段补上对账结果；有不一致先看它打印的首个差异日，区分「缓存没同步」还是「算法不一致」。公司空库没有 hyOas，跑会直接报「要回家跑」
 - ~~**SPX 30 天 25Δ 回填 + 对照**~~ ✅ 已完成（2026-11-20）：回填 1058 个交易日（2022-09-01 起，只缺 2025-01-08：和国葬休市日配成一对、源报无数据）；与 moomoo 的 SPY 25Δ 重叠 105 天，skew 平均差 +0.20pp、平均绝对差 0.44pp、水平相关 0.91、日变化相关 0.82 → SPY 的 25Δ 两格换成 SPX 30 天，SPY 不再抓链（`marketCatalog` 的 SPY `optionSource: 'none'`）
 - **期权切 CBOE 主源**（已定要切，最早约 11-27 验收通过后；CBOE 延迟期权接口 2026-11-19 起被 Cloudflare 拦(不带 `Referer: https://www.cboe.com/` 一律 403;同一天 GitHub 上多个项目同报,无官方说明)。11-21 已定加 `Referer`：本机与存档都恢复，GitHub Actions 上实测 7 个标的全通；剩下要定的是切不切主源（`Referer` 随时可能失效）；见 `docs/options-cboe-switch.md` 开头）原计划 11-21 起的周末，约 3 小时：先补「VIX 缺可用存档且已进夜盘 → 记缺失 / partial」（`docs/options-cboe-switch.md` 第 3 步末的「⚠️ 切主源前要补」，约 30 分钟），再按该文档逐步切换
 - ~~**清掉改现拉后的旧数据**~~ ✅ 已完成（2026-11-24）：见下面「能现拉的落库源换成现拉」那条的 ①
