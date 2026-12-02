@@ -105,10 +105,10 @@ regime / yield-curve endpoints. `job:sec` compares SEC's `filed` dates first, so
 
 The DB is written only by GitHub Actions (`db.yml` in the private `market-snapshots` repo); the old
 `com.mtv.daily` / `crypto` / `sec` agents were retired on 2026-12-02. Each Mac runs one agent,
-`com.mtv.pull` (`./scripts/gen-cron.sh` generates and loads it), which runs `scripts/pull-db.sh` hourly and at login:
+`com.mtv.pull` (`./scripts/install-pull.sh` generates and loads it), which runs `scripts/pull-db.sh` hourly and at login:
 it downloads the latest Release asset only if it changed, verifies it, swaps it in atomically and refreshes `reports/` CSVs.
 `bun run dev` also pulls once before starting. Logs in `data/logs/pull-db.log`.
-Check recent job runs with `./scripts/cron.sh history`.
+Job status: the status light in the top bar (per group) and the Data Health page (per series freshness); run logs are on the private repo's Actions page.
 
 ## Layout
 

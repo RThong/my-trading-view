@@ -18,13 +18,12 @@ cat > "$LA/$LABEL.plist" <<EOF
 <plist version="1.0">
 <dict>
     <key>Label</key><string>$LABEL</string>
-    <!-- 由 scripts/gen-cron.sh 生成,勿手改。已是最新时 pull-db.sh 只查一次 Release 列表就退出。 -->
+    <!-- 由 scripts/install-pull.sh 生成,勿手改。已是最新时 pull-db.sh 只查一次 Release 列表就退出;
+         没网时拉失败无妨,下个小时再试(数据在云上,不会漏)。 -->
     <key>StartInterval</key><integer>3600</integer>
     <key>RunAtLoad</key><true/>
     <key>ProgramArguments</key>
     <array>
-        <string>/bin/bash</string>
-        <string>$ROOT/scripts/wait-net.sh</string>
         <string>/bin/bash</string>
         <string>$ROOT/scripts/pull-db.sh</string>
     </array>

@@ -1,6 +1,6 @@
 # 方案:库放 GitHub、由 Actions 跑 daily
 
-> 状态:**已切换**(2026-12-02)。库只由 `market-snapshots` 的 `db.yml`(GitHub Actions)写,存在它的 `db` Release;家里那台的 `com.mtv.daily` / `sec` / `crypto` 已停,每台 Mac 只跑 `com.mtv.pull`(`scripts/gen-cron.sh` 生成,每小时 + 登录时跑 `scripts/pull-db.sh`),`bun run dev` 启动前也拉一次。剩下的只有下面 ⑥ 的清理。
+> 状态:**已切换**(2026-12-02)。库只由 `market-snapshots` 的 `db.yml`(GitHub Actions)写,存在它的 `db` Release;家里那台的 `com.mtv.daily` / `sec` / `crypto` 已停,每台 Mac 只跑 `com.mtv.pull`(`scripts/install-pull.sh` 生成,每小时 + 登录时跑 `scripts/pull-db.sh`),`bun run dev` 启动前也拉一次。剩下的只有下面 ⑥ 的清理。
 > ⚠️ my-trading-view 是**公开仓库**:workflow 与 Release 都不能放这里(公开仓库的 Release 人人能下,库里有授权数据,Actions 日志也公开)。
 > 放私有仓库(倾向直接用 `market-snapshots`:已有 cron-job.org 触发),checkout 公开的 my-trading-view 代码来跑。
 > 起因:真实库只在家里那台电脑,公司电脑是空库;本机常关机 / 没网,快照型数据漏一天补不回。
@@ -38,7 +38,7 @@
 
 都要等 Actions 稳定跑过几天、备份轮转确认生效之后再停:
 
-- `scripts/backup-db.sh` 与 `scripts/daily-run.sh` 里调它的那段(iCloud 备份)
+- ~~`scripts/backup-db.sh` 与 `scripts/daily-run.sh`(iCloud 备份)~~ ✅ 2026-12-02 已删(本机任务一停备份就不跑了,留着无意义;旧备份文件仍在 iCloud)
 - ~~家里的 launchd 定时任务(`com.mtv.daily` / `com.mtv.sec` / `com.mtv.crypto`)~~ ✅ 2026-12-02 已停(用户 12-01 授权不用再问)
 - `market-snapshots` 的 `fetch.sh` + `data` 分支、本机 `jobs/cboeArchive` 等读存档的路径(见上「想要的样子」末条)
 
@@ -68,9 +68,9 @@
    认沽认购比 / VX1 停在 11-30 是源还没发,有新鲜度探针、靠 03:00 / 11:00 UTC 两轮补(cron-job.org 两个任务 12-02 加,TEST RUN 204、触发的那轮 success);
    SPX skew / 软银 CDS 没探针、当天已成功就不重跑,次日 07:07 那轮才补(同 launchd 时代,晚一天是常态)。
 ③ ✅ 2026-12-02 已停(当时 daily / crypto 两个进程卡了 7 小时,一并结束;家里库最后一份留在 `data/mtv-home-final-2026-12-02.db`(gitignored),iCloud 里的旧备份不动):`launchctl bootout gui/$(id -u)/com.mtv.{daily,sec,crypto}` 并删了 `~/Library/LaunchAgents/` 下对应 plist。
-④ ✅ 2026-12-02 家里那台已装,**公司电脑还要跑一次 `bash scripts/gen-cron.sh`**。`scripts/gen-cron.sh` 只生成 `com.mtv.pull`(`StartInterval` 3600 + `RunAtLoad`,经 `wait-net.sh` 跑 `pull-db.sh`;PATH 含 homebrew 的 `gh`),装之前先在前台拉一次库(免得紧接着 `bun run dev` 读到空库);
+④ ✅ 2026-12-02 家里那台已装,**公司电脑要每小时自动拉库就跑一次 `bash scripts/install-pull.sh`**(不跑也行,`bun run dev` 启动时会拉)。`scripts/install-pull.sh`(原名 `gen-cron.sh`)只生成 `com.mtv.pull`(`StartInterval` 3600 + `RunAtLoad`,直接跑 `pull-db.sh`,没网失败下个小时再试;PATH 含 homebrew 的 `gh`),装之前先在前台拉一次库(免得紧接着 `bun run dev` 读到空库);
    `package.json` 的 `dev` 先跑 `scripts/pull-db.sh`(失败也照常起服务)。
-⑤ ✅ 2026-12-02:换库、已是最新跳过、并发第二个拿不到锁退出 75 都实测过;README / 用户手册 / AGENTS.md / `cron.sh` 里「本机 launchd 跑 job」的说法已改。
-⑥ Actions 稳定几天后:删 `daily-run.sh` / `backup-db.sh` 与 iCloud 备份相关说明,再议 `fetch.sh` 存档层(见「搬完后可以停用的」)。
+⑤ ✅ 2026-12-02:换库、已是最新跳过、并发第二个拿不到锁退出 75 都实测过;README / 用户手册 / AGENTS.md 里「本机 launchd 跑 job」的说法已改。
+⑥ 2026-12-02 已删 `daily-run.sh` / `backup-db.sh`,以及只为本机定时任务存在的 `wait-net.sh`、`cron.sh`(看状态改用顶栏状态灯 + 数据健康页 + Actions 页);`gen-cron.sh` 改名 `install-pull.sh`。剩 `fetch.sh` 存档层,Actions 稳定几天后再议(见「搬完后可以停用的」)。
 
 6. 搬完后,报警扫描(ROADMAP L4-1)直接写进这个 workflow,Mac 关机也照样推 Telegram(凭证加进 Secrets,见 AGENTS.md「秘密」那条)。
