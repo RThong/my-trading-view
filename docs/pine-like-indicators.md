@@ -142,15 +142,15 @@ type Indicator = {
 而仓库外可能有人在读(semantic-garden 的 skill 读 :3000、浏览器里自建 tab 可能引用这几个 id)。定了第 1 项、确认没人用再删。
 
 1. 可引用 id 的写法(如 `ind:attackDefense.fast`),以及是否只给默认参数的输出登记(建议:只登默认参数;改了参数的实例只在图里算)。
-2. 指标定义挪到 `shared/` 后,现有 EMA / 布林带 / MACD / RSI / 成交量要不要一起迁(建议:一起迁,同一套 `defineIndicator`,不留两套)。
+2. 指标定义挪到 `shared/` 后,现有 EMA / 布林带 / MACD / RSI / 成交量要不要一起迁(建议:一起迁,同一套 `defineIndicator`,不留两套)。✅ 第二版(2026-12-02)已迁到参数 schema,仍在 `web/chart/indicatorDefs`;挪 `shared/` 待第 1 项定。
 3. 类别配色的用户覆盖存在 ChartDoc 的 `styles` 里(建议),还是存 localStorage 偏好。
 4. `timeframe` 缺省值:`'chart'`(现有指标行为)还是 `'D'`(建议缺省 `'chart'`,攻防 / 轮动显式写 `'D'`)。
 
 第一版 review(2026-12-02,`/code-review` + Codex)留给第二版的三条(第二版迁旧指标时一起做):
 
-5. **plot 的线宽 / 右轴价签**:指标子线一律 1px、不出右轴最新值标签(`useDocChart` 按 `isPlotLayer` 判),攻防的比值从 2px 带价签的主线变成了细线。给 `PlotSpec` 统一加 `linewidth` / 价签开关(同 Pine `plot(linewidth, display)`),别给攻防开特例。
-6. **按 plot 显隐**:类别背景不进图例(`IndicatorRow` 滤掉 `classes`),现在只能整个指标一起藏,不能只藏背景留比值;导出图片的图例也少了背景各类的名字。做法参考 TV 指标「样式」里每个 plot 的勾选框。
-7. **`setIndicatorPeriods` 会丢 `inputs`**(`chartDoc.ts`,重建成 `{ id, periods }`):第一版没有同时带周期和参数的指标所以走不到;EMA / RSI 迁进 schema 时必须一起改。
+5. **plot 的线宽 / 右轴价签**:指标子线一律 1px、不出右轴最新值标签(`useDocChart` 按 `isPlotLayer` 判),攻防的比值从 2px 带价签的主线变成了细线。给 `PlotSpec` 统一加 `linewidth` / 价签开关(同 Pine `plot(linewidth, display)`),别给攻防开特例。✅ 第二版已做(2026-12-02):`PlotSpec.linewidth` / `priceLabel`,只给攻防的比值和均线开。
+6. **按 plot 显隐**:类别背景不进图例(`IndicatorRow` 滤掉 `classes`),现在只能整个指标一起藏,不能只藏背景留比值;导出图片的图例也少了背景各类的名字。做法参考 TV 指标「样式」里每个 plot 的勾选框。✅ 第二版已做(2026-12-02):`indicator.hiddenPlots`;编辑器数据页逐个勾,固定面板图例里背景类 plot(快线 / 慢线)可点;导出图片的图例仍不列背景类。
+7. **`setIndicatorPeriods` 会丢 `inputs`**(`chartDoc.ts`,重建成 `{ id, periods }`):第一版没有同时带周期和参数的指标所以走不到;EMA / RSI 迁进 schema 时必须一起改。✅ 第二版已做(2026-12-02):`setIndicatorPeriods` 换成 `setIndicatorInput`,周期并进 `inputs`,改一个参数不丢别的参数和显隐。
 
 ## 6. 读过的 Pine 文档(v6)
 
@@ -164,6 +164,8 @@ type Indicator = {
 ## 7. 第一版实施方案
 
 状态:✅ 第一版完成(2026-12-02)。攻防下格已是一个指标图层;与服务端 8 条序列对账(截止 2026-12-01,6976 天)8 条逐点相同。剩下的(删服务端 8 条序列、输出可引用、参数面板、旧指标迁移、轮动阶段)见 §5。
+
+第二版:✅ 完成(2026-12-02),方案见 [`pine-like-indicators-v2-plan.md`](pine-like-indicators-v2-plan.md)。EMA / RSI / 布林带 / MACD 迁到参数 schema(周期并进 `inputs`,旧存档的 `indicator.periods` 载入时并进来),编辑器按 schema 出参数面板 + 按 plot 显隐,攻防比值 / 均线恢复 2px 带价签;缺省参数读数与第一版 16 组输入逐点相同。攻防仍不进「加指标」菜单(算法要求比值为正)。剩下的:删服务端 8 条序列与输出可引用(§5 第 1 项)、轮动阶段改写成指标。
 
 逐步方案见 [`pine-like-indicators-v1-plan.md`](pine-like-indicators-v1-plan.md)。要点:
 
