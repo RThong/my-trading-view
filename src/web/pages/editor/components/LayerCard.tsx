@@ -27,7 +27,7 @@ import { canCandle, canVolume, drawnKind } from '../../../views/chartDoc/registr
 import { CandleSwatch } from '../../../views/chartDoc/CandleSwatch';
 import { baseLabel, layerLabel } from '../../../views/chartDoc/layerLabel';
 import { NumberField } from './NumberField';
-import { INDICATOR_IDS, INDICATORS, type IndicatorId } from '../../../chart/indicatorDefs';
+import { INDICATOR_IDS, INDICATORS, type IndicatorId } from '../../../../shared/indicators';
 import { allSevenDay, plotsOf } from '../../../views/chartDoc/layerPoints';
 import { stripsDrawable } from '../../../views/chartDoc/useAxisDecor';
 import { SeriesSelect } from './SeriesSelect';

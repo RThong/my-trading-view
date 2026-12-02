@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
-import { attackDefenseSeries } from '../../shared/calc/attackDefense';
-import type { LinePoint } from './core';
-import { clampInput, INDICATORS, inputsOf, isInputValue, seriesInputs, type IndicatorId } from './indicatorDefs';
-import { bollinger, ema, macd, rsi } from './indicators';
+import { attackDefenseSeries } from './attackDefense';
+import type { LinePoint } from './types';
+import { clampInput, INDICATORS, inputsOf, isInputValue, seriesInputs, type IndicatorId } from './index';
+import { bollinger, ema, macd, rsi } from './ta';
 
 const pts = Array.from({ length: 400 }, (_, i) => ({
   time: new Date(Date.UTC(2020, 0, 1 + i)).toISOString().slice(0, 10),

@@ -1,11 +1,11 @@
 // 期权/VRP 面板共用的图表辅助:图表通用选项 + 按 interval 的周期聚合。
 import { type AutoscaleInfoProvider, type ISeriesApi, LineStyle, type SeriesType } from 'lightweight-charts';
 import { sortBy } from 'remeda';
+import type { Bar, LinePoint } from '../../shared/indicators/types';
 import type { Interval } from '../hooks/interval';
 
-export type LinePoint = { time: string; value: number };
-/** volume:有成交量的源(Yahoo)才带,周 / 月线按期求和 */
-export type Bar = { time: string; open: number; high: number; low: number; close: number; volume?: number };
+// 点 / K 线的类型定义在指标那边(指标是纯计算、前后端共用),这里原样转出,图表代码照旧从 core 取
+export type { Bar, LinePoint } from '../../shared/indicators/types';
 
 /** 竖线处相对前一根/点的变化。prev 无(第一根)→ null;prev=0 → 有 delta 无 pct(除零)。
  *  pct 用 |prev| 做分母,保证符号跟随 delta(本盘有会穿零的序列:skew / VRP / V1−V3)。 */
@@ -38,17 +38,6 @@ export const CHART_OPTIONS = {
   rightPriceScale: { entireTextOnly: true },
   leftPriceScale: { entireTextOnly: true },
 };
-
-/**
- * 蜡烛价格轴是否该取对数。**按数据判,不给调用方开配置** —— 判据是客观的:
- * 跨两个数量级以上,线性轴会把低位那半段压成一条贴底的平线(BTC:2012 的 $4 到今天的 $12 万,
- * 29500 倍)。ETF 现货拉到上市日后(2026-10 实测)其余标的最宽:USO 56.5 倍(2020 合股前后)、QQQ 38.6、
- * SPY 18.3,都还在 100 以下 —— 但 USO 只差不到 2 倍,再接长历史或新标的时要重看这个阈值。
- */
-export function needsLogScale(bars: Bar[]): boolean {
-  const lows = bars.map((b) => b.low).filter((v) => v > 0);
-  return lows.length > 0 && Math.max(...bars.map((b) => b.high)) / Math.min(...lows) > 100;
-}
 
 /** 'YYYY-MM-DD' 是否周六 / 周日。按 UTC 解析,免得本地时区把日期推到前一天。 */
 export function isWeekend(date: string): boolean {

@@ -9,7 +9,7 @@ import {
   type InputSpec,
   type Inputs,
   type InputValue,
-} from '../../chart/indicatorDefs';
+} from '../../../shared/indicators';
 import { LINE_DASH, type LineDash } from '../../chart/drawings';
 import { withAlpha } from '../../chart/palette';
 import { canVolume } from './registry';
@@ -93,7 +93,7 @@ export type CalcOp = '-' | '/';
 export type Calc = { op: CalcOp; series: string; fill?: true };
 
 /**
- * 指标:本图层画的不是 series 本身,而是对它算的指标(EMA 一组、布林带、MACD、RSI、攻防;计算见 chart/indicatorDefs)。
+ * 指标:本图层画的不是 series 本身,而是对它算的指标(EMA 一组、布林带、MACD、RSI、攻防;计算见 shared/indicators)。
  * 同 TradingView 布局里的指标实例:只存 id + 参数,不存代码、不存算出来的数。
  * inputs 只存改过的参数(按指标的 schema 校验);hiddenPlots = 单独藏起来的几样(plot key)。
  * 第二版前周期存在 indicator.periods,载入时并进 inputs.periods(见 withInputs)

@@ -1,6 +1,6 @@
 // 「特色指标 · 攻防」tab:上 QQQ 蜡烛 + XLP 收盘线,下 XLP / QQQ 比值 + 慢线背景(ZigZag 攻防 regime)+ 快线底部细带。
-// 上格序列由服务端算好(shared/calc/rotationPhase);下格是一个指标图层(chart/indicatorDefs 的 attackDefense)。与图表编辑器同一格式。
-import { FAST_BAND, FAST_MA, SWING_PCT } from '../../../shared/calc/attackDefense';
+// 上格序列由服务端算好(shared/calc/rotationPhase);下格是一个指标图层(shared/indicators/attackDefense)。与图表编辑器同一格式。
+import { FAST_BAND, FAST_MA, SWING_PCT } from '../../../shared/indicators/attackDefense';
 import { ROTATION_LABELS } from '../../../shared/calc/rotationPhase';
 import type { ChartDoc, Layer } from '../../views/chartDoc/chartDoc';
 
@@ -75,7 +75,7 @@ export const ATTACK_DEFENSE: ChartDoc = {
       id: 'p2',
       stretch: 1,
       scales: [{ id: 'right', side: 'right' }],
-      // 一个指标出比值、均线、快线细带、慢线背景四样(定义与配色见 chart/indicatorDefs 的 attackDefense)。
+      // 一个指标出比值、均线、快线细带、慢线背景四样(定义与配色见 shared/indicators/attackDefense)。
       // 源线 = 防守腿 XLP,进攻腿是参数(缺省 qqq);服务端那 8 条攻防序列仍照发(见 docs/pine-like-indicators.md §5),这里不再读
       layers: [
         {

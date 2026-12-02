@@ -1,7 +1,7 @@
 // 图层的显示名与单位(卡片、图例、分析面板共用一处,免得几处写法漂移)。
 import { findLayer, type ChartDoc, type Layer } from './chartDoc';
 import { seriesDef, seriesLabel } from './registry';
-import { INDICATORS, inputsOf } from '../../chart/indicatorDefs';
+import { INDICATORS, inputsOf } from '../../../shared/indicators';
 import { allSevenDay } from './layerPoints';
 
 /** 只取序列本名(不带平移 / 换算等修饰),给「A × B」这类组合名用。 */

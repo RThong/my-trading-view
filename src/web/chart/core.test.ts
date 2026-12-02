@@ -2,13 +2,11 @@ import { describe, test, expect } from 'bun:test';
 import {
   aggregateSum,
   changeStats,
-  needsLogScale,
   clampPriceRange,
   clampAutoscaleProvider,
   expandAutoscaleProvider,
   boxAutoscaleProvider,
   timelineSlots,
-  type Bar,
 } from './core';
 
 describe('changeStats', () => {
@@ -28,26 +26,6 @@ describe('changeStats', () => {
 
   test('无前值(第一根):返回 null', () => {
     expect(changeStats(3, undefined)).toBeNull();
-  });
-});
-
-describe('needsLogScale', () => {
-  const bars = (lows: number[], highs: number[]): Bar[] =>
-    lows.map((low, i) => ({ time: `2026-01-0${i + 1}`, open: low, high: highs[i], low, close: highs[i] }));
-
-  test('跨两个数量级以上 → 对数', () => {
-    expect(needsLogScale(bars([4, 60000], [5, 124785]))).toBe(true); // BTC:29500 倍
-  });
-
-  test('本站其余标的(上市日起)最宽 56.5 倍 → 线性', () => {
-    expect(needsLogScale(bars([16.88, 953.36], [17, 953.36]))).toBe(false); // USO 56.5 倍
-    expect(needsLogScale(bars([19.76, 762.86], [20, 762.86]))).toBe(false); // QQQ 38.6 倍
-  });
-
-  // 脏数据:非正的 low 进了 Math.min 会让比值变 0 或负,判据失效。
-  test('非正 low 被忽略,不影响判定', () => {
-    expect(needsLogScale(bars([0, 4, 60000], [1, 5, 124785]))).toBe(true);
-    expect(needsLogScale(bars([0], [1]))).toBe(false); // 全是脏数据 → 不切对数
   });
 });
 

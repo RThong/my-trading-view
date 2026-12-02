@@ -56,7 +56,7 @@ import {
 } from '../analytics/regime';
 import type { RegimeSeries, FundSeries, SeriesKey, RegimeOhlcKey } from '../../shared/regimeSeries';
 import { rollMismatchFlags } from '../../shared/calc/oilRoll';
-import { attackDefenseSeries } from '../../shared/calc/attackDefense';
+import { attackDefenseSeries } from '../../shared/indicators/attackDefense';
 import { rotationSeries } from '../../shared/calc/rotationPhase';
 import { cliffSeries, escalateSeries, rollingPctl, stageSeries, stressSeries } from '../../shared/calc/stampede';
 import { nearMinusFar } from '../analytics/termStructure';

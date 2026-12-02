@@ -2,6 +2,8 @@
 // 前 8 档是验证过的类别色;之后从候选网格里贪心补色(每次挑离已选各色最远的),确定性、无 Math.random。
 // 不再用「按 8 个色区轮转 + 轮次错开明度」生成:那套和前 8 档不是同一个色相序,会撞回去
 // (实测 #7≈#17 色差 11、#0≈#24 色差 19,OIS 差值线与 1D 期限线肉眼同色)。
+// 涨跌色、成交量色、withAlpha 定义在 shared/colors(指标定义也要用),这里原样转出,前端照旧从 palette 取
+export { SIGNED_DOWN, SIGNED_UP, VOLUME_ALPHA, volumeColor, withAlpha } from '../../shared/colors';
 
 // HSL→#rrggbb。h∈[0,360) s,l∈[0,100]。紧凑实现(无依赖)。
 export function hslToHex(h: number, s: number, l: number): string {
@@ -67,12 +69,6 @@ export function extendDistinct(seed: string[], n: number): string[] {
 // 32 = OIS 24 个期限 + 差值线等余量(按下标取色,加长不改前面的色)。
 export const SERIES_COLORS = extendDistinct(CATEGORICAL_DARK, 32);
 
-/** #rrggbb → 带透明度的 rgba(背景色带用图层颜色的淡色版) */
-export function withAlpha(hex: string, alpha: number): string {
-  const n = Number.parseInt(hex.slice(1), 16);
-  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`;
-}
-
 /** 色带段外的透明色 */
 export const TRANSPARENT = 'rgba(0,0,0,0)';
 /**
@@ -84,17 +80,6 @@ export const BACKGROUND_ALPHA = 0.14;
 /** 分位背景带:风险端红、机会端绿(固定面板与图表编辑器共用) */
 export const BAND_RISK = 'rgba(239,68,68,0.45)';
 export const BAND_CALM = 'rgba(34,197,94,0.45)';
-
-/** 符号柱:正绿负红(固定面板与图表编辑器共用) */
-export const SIGNED_UP = '#22c55e';
-export const SIGNED_DOWN = '#ef4444';
-
-// 成交量柱半透明:单日放量的长柱满色太抢眼(上色的点和不上色时的图层颜色同一个透明度)
-export const VOLUME_ALPHA = 0.6;
-/** 成交量柱按 K 线涨跌上色(同 TradingView:收 ≥ 开为涨) */
-export function volumeColor(up: boolean): string {
-  return withAlpha(up ? SIGNED_UP : SIGNED_DOWN, VOLUME_ALPHA);
-}
 
 /**
  * 取色器的固定色板,照抄 TradingView(2026-11-24 在官方演示页读 DOM 取的色值):

@@ -1,7 +1,7 @@
 // 指标的参数面板:按指标定义里的参数 schema 自动出(同 TradingView 指标设置的「输入」页由 input.* 声明生成),
 // 下面一组勾选框单独显隐各样(同「样式」页每个 plot 的勾)。参数只存改过的;「默认」= 清掉这一项
 import { useState } from 'react';
-import { clampInput, INDICATORS, inputsOf, type InputSpec, type InputValue } from '../../../chart/indicatorDefs';
+import { clampInput, INDICATORS, inputsOf, type InputSpec, type InputValue } from '../../../../shared/indicators';
 import { Button } from '../../../components/ui/button';
 import { Checkbox } from '../../../components/ui/checkbox';
 import type { Layer } from '../../../views/chartDoc/chartDoc';

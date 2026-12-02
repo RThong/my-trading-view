@@ -240,8 +240,10 @@ SPY 的 25Δ 改走 CBOE VIX 分解后**可以回填**(2022-09 起,见取数总�
   ① **低频序列按发布日对齐**:FRED 等源的日期是**数据所属期**(CPI 记数据月、GDP 落季末),展示可以照用;但凡拿去和日线逐日比(回测、扫描、「那天能看到什么」)要按发布日错开 —— 有现成发布日的用 `coreCpiRelease` / `corePceRelease`,没有的至少按源的常规发布滞后推后。
   ② **非用全样本不可时写明「会重算历史」**:注释里写,序列描述里也写(如图上 P5 / P95 分位带按整段历史算,只供看图,扫描 / 存档走 `ruleState` 的截到当天口径)。
   ③ **源头会事后改写的序列**(HLW / 中島的模型估计、Shiller E10 的近几月插值、ISM 回填拼接、EIA 周报修订等,见取数总览各行):本身就不是「当时看到的值」,回测用时要意识到这一层,不能拿来论证「当时市场定价错了」。
-- **目录按「纯计算 / 业务」划界,业务再按视角(路由)分**:纯计算放 `web/chart`、`shared/calc`、
-  `server/analytics`、`server/backtest`(允许循环),按谁在用分:前后端都用 → `shared/calc`,只后端用 → `server/analytics`,只前端用 → `web/chart`
+- **目录按「纯计算 / 业务」划界,业务再按视角(路由)分**:纯计算放 `web/chart`、`shared/calc`、`shared/indicators`、
+  `server/analytics`、`server/backtest`(允许循环),按谁在用分:前后端都用 → `shared/calc`,只后端用 → `server/analytics`,只前端用 → `web/chart`。
+  **指标单独放 `shared/indicators/`**(同 Pine 脚本:只依赖数据和参数,不碰页面 / 图表库 / 数据库;一个指标一个文件,定义 + 它自己的算法,`index.ts` 汇总,`ta.ts` 放 ema / rsi 这类基础函数),
+  前端只管怎么画(`web/views/chartDoc` 展开子线、渲染),服务端报警 / 回测也能直接用。这里不许 import `web/`(涨跌色等共用常量放 `shared/colors`)
   (交易日历 / 月度到期日这类日期计算也算纯计算,别放 `jobs/`;job import fetcher,反之不行:fetcher 别 import `jobs/`);前端业务里跨视角复用的视图放 `web/views/`,
   只属于某个视角的 tab 定义 / regime 配置(`docs.ts`,每个 tab 一份 ChartDoc,与图表编辑器同一格式)/ 组件放 `web/pages/<视角>/`。业务代码禁循环由 Biome 插件
   `biome-plugins/no-loop.grit` 按目录执行(范围见 `biome.jsonc`):计算逻辑夹在业务文件里就拆进计算目录,别加 `biome-ignore`。

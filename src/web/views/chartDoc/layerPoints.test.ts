@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { BAND_CALM, BAND_RISK, SIGNED_DOWN, SIGNED_UP, VOLUME_ALPHA, withAlpha } from '../../chart/palette';
 import { aggregate, aggregateBars, isWeekend } from '../../chart/core';
-import { attackDefenseSeries } from '../../../shared/calc/attackDefense';
+import { attackDefenseSeries } from '../../../shared/indicators/attackDefense';
 import { canAddIndicator, canOwnDrawings, normalBand, type ChartDoc, type Layer, type Pane } from './chartDoc';
 import {
   allSevenDay,
@@ -404,7 +404,7 @@ describe('攻防指标(序列参数 + 固定日线 + 类别背景)', () => {
     classIds.forEach((id) => {
       expect(daily[id].display.every((p) => p.value === 0 || p.value === 1)).toBe(true);
     });
-    // 六条子线亮的日子与服务端算法(shared/calc/attackDefense)逐条相同
+    // 六条子线亮的日子与服务端算法(shared/indicators/attackDefense)逐条相同
     const ref = attackDefenseSeries(
       xlp.map((p) => ({ date: p.time, value: p.value })),
       qqq.map((p) => ({ date: p.time, value: p.value })),

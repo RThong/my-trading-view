@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { EDITOR_STORAGE_KEY, pendingDoc, useOpenInEditor } from '../../../views/chartDoc/openInEditor';
 import { SERIES_COLORS } from '../../../chart/palette';
-import type { IndicatorId, InputValue } from '../../../chart/indicatorDefs';
+import type { IndicatorId, InputValue } from '../../../../shared/indicators';
 import { allSevenDay } from '../../../views/chartDoc/layerPoints';
 import { commit, drawingEditLabel, initHistory, redo, undo, type History } from '../docHistory';
 import {

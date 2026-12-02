@@ -5,7 +5,7 @@ import type { Interval } from '../../hooks/interval';
 import { earliestIso } from '../../../shared/calc/isoDate';
 import { shiftBusinessDays } from '../../chart/analysis';
 import { type BandPoint, percentileMarks } from '../../chart/percentileMarks';
-import { INDICATORS, inputsOf, seriesInputs, type PlotPoint, type PlotSpec } from '../../chart/indicatorDefs';
+import { INDICATORS, inputsOf, seriesInputs, type PlotPoint, type PlotSpec } from '../../../shared/indicators';
 import { volumeColor } from '../../chart/palette';
 import { isMarkLayer, type ChartDoc, type Layer, type Pane, type RefLine } from './chartDoc';
 import { drawnKind, seriesDef } from './registry';
@@ -251,7 +251,7 @@ export function allSevenDay(doc: ChartDoc): boolean {
   return ids.length > 0 && ids.every((id) => seriesDef(id)?.weekends);
 }
 
-/** 固定在日线上算的指标(见 indicatorDefs 的 timeframe):源线和序列参数都取不聚合的日线 */
+/** 固定在日线上算的指标(见 shared/indicators 的 timeframe):源线和序列参数都取不聚合的日线 */
 function dailyIndicator(l: Layer): boolean {
   return !!l.indicator && INDICATORS[l.indicator.id].timeframe === 'D';
 }

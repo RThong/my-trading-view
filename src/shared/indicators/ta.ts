@@ -1,6 +1,6 @@
 // K 线技术指标纯函数:输入按时间升序的蜡烛,输出与 time 对齐的点;预热不足的开头不出点。
 // 口径对齐 TradingView(ta.ema / ta.bb / ta.rsi),MACD 柱按国内软件 ×2;均已与 moomoo 03-30 读数逐位对账。
-import type { Bar, LinePoint } from './core';
+import type { Bar, LinePoint } from './types';
 
 type Closes = { time: string; close: number }[];
 
@@ -66,4 +66,15 @@ export function rsi(bars: Closes, n: number): LinePoint[] {
     out.push({ time: bars[n + 1 + i].time, value: value() });
   }
   return out;
+}
+
+/**
+ * 是否该在对数价上算(布林带用)。判据是客观的:跨两个数量级以上,算术口径会把低位那半段压扁
+ * (BTC:2012 的 $4 到今天的 $12 万,29500 倍)。ETF 现货拉到上市日后(2026-10 实测)其余标的最宽:
+ * USO 56.5 倍(2020 合股前后)、QQQ 38.6、SPY 18.3,都还在 100 以下 —— 但 USO 只差不到 2 倍,
+ * 再接长历史或新标的时要重看这个阈值
+ */
+export function needsLogScale(bars: Bar[]): boolean {
+  const lows = bars.map((b) => b.low).filter((v) => v > 0);
+  return lows.length > 0 && Math.max(...bars.map((b) => b.high)) / Math.min(...lows) > 100;
 }
