@@ -48,7 +48,7 @@ well (25Δ skew, a composite regime read, yield/OIS/JGB curves) in one local pag
   - [US Treasury](https://home.treasury.gov/interest-rates-data-csv-archive) daily par yield + TIPS real yield CSV — nominal / real / BEI curves, published same day (FRED's DGS / DFII lag one business day)
   - [JSDA](https://market.jsda.or.jp) reference statistics + Japan Bond Trading (BB) — Japan 10Y real yield backed out of the latest inflation-indexed JGB's price, matched nominal, and BEI (daily, BB history from 2024-04)
   - [Westmetall](https://www.westmetall.com) — LME copper 3-month official price (yearly HTML tables, key-free; unofficial reprint, no SLA)
-- **Scheduling:** macOS `launchd`, three agents — **daily** (options · VX term structure · Eris OIS · ICE CDS / CDX · MOVE · ICE BofA mirror · put/call · ISM · SPX 25Δ · JGBi · DTCC), **crypto** (Deribit options · Computable GPU Index), and **SEC** (quarterly fundamentals). Each group records into `job_run`; a run whose required groups are already green for the day is skipped, so a single failing optional source can't make every trigger point re-run the whole job.
+- **Scheduling:** GitHub Actions in a private repo runs three jobs and keeps the SQLite file as a Release asset (14 daily + 12 weekly copies, integrity- and row-count-checked before upload); each Mac only pulls it (see [docs/db-on-github.md](docs/db-on-github.md)). Jobs — **daily** (options · VX term structure · Eris OIS · ICE CDS / CDX · MOVE · ICE BofA mirror · put/call · ISM · SPX 25Δ · JGBi · DTCC), **crypto** (Deribit options · Computable GPU Index), and **SEC** (quarterly fundamentals). Each group records into `job_run`; a run whose required groups are already green for the day is skipped, so a single failing optional source can't make every trigger point re-run the whole job.
 
 The end-to-end type safety from server routes to React components flows through
 Hono's `hc<AppType>` typed client — there's no hand-written API client.
@@ -68,7 +68,7 @@ bun install
 cp .env.example .env
 $EDITOR .env                    # FRED_API_KEY / EIA_API_KEY (both free)
 
-bun run db:migrate              # one-time
+bun run db:migrate              # one-time (or skip: `bun run dev` pulls the full DB, needs `gh auth login` with access to the private repo)
 ```
 
 CBOE option chains and Deribit need no key. The regime views
@@ -86,6 +86,9 @@ Open <http://localhost:5173>. Ctrl-C kills both. For separate logs: `bun run dev
 
 ## Collect data
 
+Jobs run on GitHub Actions (`gh workflow run db -R RThong/market-snapshots` to trigger one, then `scripts/pull-db.sh`).
+Running them locally only writes your local copy, which the next pull overwrites — useful for debugging only.
+
 ```bash
 bun run job:daily               # options (CBOE) + VX1/VX3 term + Eris SOFR OIS + ICE CDS + SPX 25Δ + JGBi + other stored groups
 bun run job:crypto              # BTC options (Deribit) + GPU rental index — separate
@@ -98,19 +101,14 @@ on-chain series are live too (1h cache, last good copy on failure). Only the sto
 Eris SOFR OIS, ICE / DTCC CDS, SPX 25Δ, JGBi, ISM, put/call, SEC fundamentals — are read from the DB by the
 regime / yield-curve endpoints. `job:sec` compares SEC's `filed` dates first, so most weeks are a no-op.
 
-## Schedule the daily job (macOS)
+## Keep the local DB in sync (macOS)
 
-Three hand-managed `launchd` agents (plists in `~/Library/LaunchAgents`, not in git;
-generate/reload them all with `./scripts/gen-cron.sh`):
-
-- `com.mtv.daily` — stocks (`scripts/daily-run.sh`), Tue–Sat at 11/12/20/21/22 local.
-- `com.mtv.crypto` — BTC via Deribit, every day at the same hours.
-- `com.mtv.sec` — SEC XBRL fundamentals, every day at 13/19 local (quarterly data; a no-op unless there's a new filing).
-
-The two daily agents run 5×/day; the job's "succeed once, then skip" guard stops after the
-first all-green run. Logs in `data/logs/`. After editing a plist, reload with
-`launchctl bootout gui/$(id -u)/<label>` then `bootstrap gui/$(id -u) <plist>`.
-Check recent runs with `./scripts/cron.sh history`.
+The DB is written only by GitHub Actions (`db.yml` in the private `market-snapshots` repo); the old
+`com.mtv.daily` / `crypto` / `sec` agents were retired on 2026-12-02. Each Mac runs one agent,
+`com.mtv.pull` (`./scripts/gen-cron.sh` generates and loads it), which runs `scripts/pull-db.sh` hourly and at login:
+it downloads the latest Release asset only if it changed, verifies it, swaps it in atomically and refreshes `reports/` CSVs.
+`bun run dev` also pulls once before starting. Logs in `data/logs/pull-db.log`.
+Check recent job runs with `./scripts/cron.sh history`.
 
 ## Layout
 

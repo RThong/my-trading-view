@@ -92,10 +92,10 @@ export async function updateBreadth(
 const ARCHIVE_NAME = 'wsj-diary';
 
 /**
- * 把 Actions 存档(见 fetchers/snapshotArchive)里的 WSJ 市场日志补进库:本机关机 / 没网的那几天靠它。
+ * 把 Actions 存档(见 fetchers/snapshotArchive)里的 WSJ 市场日志补进库:job 漏跑的那几天靠它。
  * 收盘与否按**抓取时刻**判(同 MOVE 的 ingestArchivedMove),盘中那份不写。轮次升序,同一天后抓的覆盖先抓的。
- * **只补库里还没有的日子**:存档在美东 17:07 抓,本机 21 点后那份更晚、更接近定型值(收盘后头几个小时值还会变),
- * 而存档每轮都整批重放 14 天 —— 不跳过的话,次日那轮会把本机抓的改回存档那份。返回写入行数。
+ * **只补库里还没有的日子**:存档在美东 17:07 抓,job 自己抓的那份不早于存档(本机时代在 21 点后、更接近定型值)(收盘后头几个小时值还会变),
+ * 而存档每轮都整批重放 14 天 —— 不跳过的话,次日那轮会把 job 自己抓的改回存档那份。返回写入行数。
  */
 export function ingestArchivedBreadth(db: Database, runs: ArchiveRun[]): number {
   const have = new Set(getMarketSeries(db, breadthSeriesId('NYSE', 'adv')).map((p) => p.date));

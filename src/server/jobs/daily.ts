@@ -347,7 +347,7 @@ export async function runDailyJob(opts: RunDailyJobOpts): Promise<void> {
 export type GroupTable = Record<string, () => Partial<Omit<RunDailyJobOpts, 'db'>>>;
 
 /**
- * 一天多触发点(JST 11/12/20/21/22,见 scripts/gen-cron.sh)的「成功即止」守卫,**按组**判:
+ * 一天多触发点(market-snapshots 的 db.yml:接在 snapshot 后 + JST 12 / 20 点;2026-12-02 前是本机 launchd JST 11/12/20/21/22)的「成功即止」守卫,**按组**判:
  * 今天已 success 过的组剔掉,其余(没跑过 / failed / partial)照跑;force 里的组不论成败都跑。
  * 按组而不按整个 job:一组失败只重跑它自己 —— 整轮重跑会把已成功的期权快照换成更晚的那份,
  * 也白打一遍各家接口。所以也不再分「必需 / 可回填」,今天没成功的就再跑。

@@ -3,8 +3,8 @@ import { join } from 'node:path';
 import { PROJECT_ROOT } from '../config';
 
 // GitHub Actions 定时抓的快照存档(私有仓库 market-snapshots,见其 fetch.sh)。
-// 为什么要它:期权链、ICE CDS 只有当天快照、漏一天补不回来,而本机常整天关机 / 没网;
-// 且 daily 的触发点全落在 VIX 期权夜盘,本机抓到的 VIX 是夜盘报价 —— Actions 在美东收盘后、夜盘前抓。
+// 为什么要它:期权链、ICE CDS 只有当天快照、漏一天补不回来,而 job 可能漏跑(2026-12-02 前在本机跑,常整天关机 / 没网);
+// 且本机时代 daily 的触发点全落在 VIX 期权夜盘,抓到的 VIX 是夜盘报价 —— Actions 在美东收盘后、夜盘前抓。
 // data 分支每轮被压成一个无历史的提交强推,只留最近 14 天:data/<YYYY-MM-DDTHHMMZ>/<名字>.json.gz。
 export const ARCHIVE_DIR = join(PROJECT_ROOT, 'data', 'market-snapshots');
 const REMOTE = 'git@github.com:RThong/market-snapshots.git';
