@@ -171,7 +171,7 @@ type Indicator = {
 
 目录整理(2026-12-02):指标从 `web/chart/indicatorDefs.ts` 挪到 `src/shared/indicators/`,一个指标一个文件(`ema` / `bb` / `macd` / `rsi` / `volume` / `attackDefense`,攻防的算法与定义合一),`index.ts` 汇总、`types.ts` 放类型、`ta.ts` 放基础函数(原 `web/chart/indicators.ts`)、`zigzag.ts` 原 `shared/calc/zigzag.ts`;涨跌色挪到 `shared/colors.ts`。逻辑未改:缺省读数 16 组、攻防 8 条对账逐点相同。
 
-第三版:✅ 完成(2026-12-02),方案见 [`pine-like-indicators-v3-plan.md`](pine-like-indicators-v3-plan.md)。攻防上格的轮动阶段改成一个指标图层(`shared/indicators/rotationPhase`,算法原样包装 `rotationSeries`,11 个阈值成参数);指标框架加了箭头标记 plot(`kind: 'markers'`,同 Pine `plotshape`)。合成数据单测与 `rotationSeries` 逐点相同,「当时」细带与确认箭头过了无前视测试。**与服务端真实数据的逐日对账待回家跑**:`bun scripts/rotation-parity.ts`(公司空库没有 HY 利差),一致后可删该脚本。服务端 8 条 rp* 序列暂留(同攻防,§5 第 1 项)。
+第三版:✅ 完成(2026-12-02),方案见 [`pine-like-indicators-v3-plan.md`](pine-like-indicators-v3-plan.md)。攻防上格的轮动阶段改成一个指标图层(`shared/indicators/rotationPhase`,算法原样包装 `rotationSeries`,11 个阈值成参数);指标框架加了箭头标记 plot(`kind: 'markers'`,同 Pine `plotshape`)。合成数据单测与 `rotationSeries` 逐点相同,「当时」细带与确认箭头过了无前视测试。与服务端 8 条 rp* 序列逐日对账(2026-12-02 家里跑,截止 2026-12-01)全部一致:当时三类 / 最终两类背景、确认、分型逐日相同(A 候选两边都是 0 天),对账脚本已删。服务端 8 条 rp* 序列暂留(同攻防,§5 第 1 项)。
 
 逐步方案见 [`pine-like-indicators-v1-plan.md`](pine-like-indicators-v1-plan.md)。要点:
 
