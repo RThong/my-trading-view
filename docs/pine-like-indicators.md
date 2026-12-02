@@ -151,6 +151,7 @@ type Indicator = {
 5. **plot 的线宽 / 右轴价签**:指标子线一律 1px、不出右轴最新值标签(`useDocChart` 按 `isPlotLayer` 判),攻防的比值从 2px 带价签的主线变成了细线。给 `PlotSpec` 统一加 `linewidth` / 价签开关(同 Pine `plot(linewidth, display)`),别给攻防开特例。✅ 第二版已做(2026-12-02):`PlotSpec.linewidth` / `priceLabel`,只给攻防的比值和均线开。
 6. **按 plot 显隐**:类别背景不进图例(`IndicatorRow` 滤掉 `classes`),现在只能整个指标一起藏,不能只藏背景留比值;导出图片的图例也少了背景各类的名字。做法参考 TV 指标「样式」里每个 plot 的勾选框。✅ 第二版已做(2026-12-02):`indicator.hiddenPlots`;编辑器数据页逐个勾,固定面板图例里背景类 plot(快线 / 慢线)可点;导出图片的图例仍不列背景类。
 7. **`setIndicatorPeriods` 会丢 `inputs`**(`chartDoc.ts`,重建成 `{ id, periods }`):第一版没有同时带周期和参数的指标所以走不到;EMA / RSI 迁进 schema 时必须一起改。✅ 第二版已做(2026-12-02):`setIndicatorPeriods` 换成 `setIndicatorInput`,周期并进 `inputs`,改一个参数不丢别的参数和显隐。
+8. **脚本化(页面里写指标、复制文本分享,同 TV 发布 Pine)暂不做**(2026-12-02 用户定):自用为主,发给别人看用导出图片 / JSON 就够;代价是页面脚本没有 typecheck / 单测 / lint 保护。真要做时路线已定:语法用 JS(不自造语言、不写解析器),函数库照 Pine 命名(`input.*` / `plot` / `bgcolor` / `ta.*` / `request`),在 Web Worker 里整列计算;`indicatorDefs` 现有定义只依赖参数 schema、`plots(inputs)` 和纯函数 `compute(pts, inputs, ctx)`,把函数体改成脚本文本即可迁过去。取数仍走注册表序列 id,所以对方也得跑这个看板。
 
 ## 6. 读过的 Pine 文档(v6)
 
@@ -166,6 +167,8 @@ type Indicator = {
 状态:✅ 第一版完成(2026-12-02)。攻防下格已是一个指标图层;与服务端 8 条序列对账(截止 2026-12-01,6976 天)8 条逐点相同。剩下的(删服务端 8 条序列、输出可引用、参数面板、旧指标迁移、轮动阶段)见 §5。
 
 第二版:✅ 完成(2026-12-02),方案见 [`pine-like-indicators-v2-plan.md`](pine-like-indicators-v2-plan.md)。EMA / RSI / 布林带 / MACD 迁到参数 schema(周期并进 `inputs`,旧存档的 `indicator.periods` 载入时并进来),编辑器按 schema 出参数面板 + 按 plot 显隐,攻防比值 / 均线恢复 2px 带价签;缺省参数读数与第一版 16 组输入逐点相同。攻防仍不进「加指标」菜单(算法要求比值为正)。剩下的:删服务端 8 条序列与输出可引用(§5 第 1 项)、轮动阶段改写成指标。
+
+目录整理(2026-12-02):指标从 `web/chart/indicatorDefs.ts` 挪到 `src/shared/indicators/`,一个指标一个文件(`ema` / `bb` / `macd` / `rsi` / `volume` / `attackDefense`,攻防的算法与定义合一),`index.ts` 汇总、`types.ts` 放类型、`ta.ts` 放基础函数(原 `web/chart/indicators.ts`)、`zigzag.ts` 原 `shared/calc/zigzag.ts`;涨跌色挪到 `shared/colors.ts`。逻辑未改:缺省读数 16 组、攻防 8 条对账逐点相同。
 
 逐步方案见 [`pine-like-indicators-v1-plan.md`](pine-like-indicators-v1-plan.md)。要点:
 
