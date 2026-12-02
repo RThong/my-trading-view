@@ -22,7 +22,7 @@ export function Header({ interval, onIntervalChange, left, right }: HeaderProps)
   return (
     <header className="flex items-center gap-4 border-b border-neutral-800 px-6 py-3">
       <StatusLight />
-      <h1 className="text-lg font-semibold">My Trading View</h1>
+      <h1 className="text-lg font-semibold">OpenRegime</h1>
       {left}
       {/* Base UI 的 ToggleGroup 是多值数组语义:再点已选中的那个会清成空数组。周期必须有一个,空值直接忽略 */}
       <ToggleGroup

@@ -1,4 +1,4 @@
-# my-trading-view — agent 指南
+# OpenRegime(仓库 open-regime,原名 my-trading-view;本地文件夹仍叫 my-trading-view)— agent 指南
 
 个人用的美股市场状态监控盘(类 TradingView)。**Bun + TypeScript 全栈**(前后端都是 TS),
 不要引入 Python 工具链。EOD 天级数据,看板本地单机跑,SQLite 单文件 `data/mtv.db`。
@@ -284,4 +284,4 @@ SPY 的 25Δ 改走 CBOE VIX 分解后**可以回填**(2022-09 起,见取数总�
   - `RThong/market-breadth-data`(**公开**,2026-12-02 建,本地 `~/Desktop/workspace/project/market-breadth-data`):无幸存者偏差的指数宽度数据集(标普 500 / 纳指 100 宽度、标普按行业拆分、成分历史),只发自算的家数 / 占比与成分名单,不存任何价格,所以能公开。
     Actions 用 GitHub 自带定时(22:30 / 01:30 UTC),**待验证首次自动触发**(2026-12-03 早上看有没有 `data: 2026-12-03` 提交);不触发再接 cron-job.org(现有 token 只授权了 `market-snapshots`,要加授权这个仓库的 Actions 读写)。
     **待验证**:12-21 前后两个指数的季度调整是成分同步第一次碰上真实变动,看 `data/membership/` 的提交里生效日期与新成分的行业。
-    my-trading-view 已接入(2026-12-02,只注册序列、没上固定面板):读时现拉它的 JSON,见取数总览「market-breadth-data」行。
+    本项目已接入(2026-12-02,只注册序列、没上固定面板):读时现拉它的 JSON,见取数总览「market-breadth-data」行。

@@ -1,4 +1,4 @@
-# my-trading-view
+# OpenRegime
 
 A personal, local-only markets dashboard, organized as **vertical perspectives**
 (a left rail) × horizontal sub-tabs:
@@ -61,8 +61,8 @@ Hono's `hc<AppType>` typed client — there's no hand-written API client.
 ## Setup
 
 ```bash
-git clone https://github.com/<your-user>/my-trading-view.git
-cd my-trading-view
+git clone https://github.com/RThong/open-regime.git
+cd open-regime
 bun install
 
 cp .env.example .env

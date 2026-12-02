@@ -1,8 +1,8 @@
 # 方案:库放 GitHub、由 Actions 跑 daily
 
 > 状态:**已切换**(2026-12-02)。库只由 `market-snapshots` 的 `db.yml`(GitHub Actions)写,存在它的 `db` Release;家里那台的 `com.mtv.daily` / `sec` / `crypto` 已停,每台 Mac 只跑 `com.mtv.pull`(`scripts/install-pull.sh` 生成,每小时 + 登录时跑 `scripts/pull-db.sh`),`bun run dev` 启动前也拉一次。剩下的只有下面 ⑥ 的清理。
-> ⚠️ my-trading-view 是**公开仓库**:workflow 与 Release 都不能放这里(公开仓库的 Release 人人能下,库里有授权数据,Actions 日志也公开)。
-> 放私有仓库(倾向直接用 `market-snapshots`:已有 cron-job.org 触发),checkout 公开的 my-trading-view 代码来跑。
+> ⚠️ 本仓库(`RThong/open-regime`,原名 my-trading-view)是**公开仓库**:workflow 与 Release 都不能放这里(公开仓库的 Release 人人能下,库里有授权数据,Actions 日志也公开)。
+> 放私有仓库(倾向直接用 `market-snapshots`:已有 cron-job.org 触发),checkout 公开的 open-regime 代码来跑。
 > 起因:真实库只在家里那台电脑,公司电脑是空库;本机常关机 / 没网,快照型数据漏一天补不回。
 
 ## 想要的样子

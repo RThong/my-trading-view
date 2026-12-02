@@ -89,7 +89,7 @@ if (import.meta.main) {
     if (!cfg) throw new Error('.env 里没有 TELEGRAM_CHAT_ID:先跑 --chat-id 查');
 
     // 不加引号的多个词也整句发;空的就发默认文字(Telegram 拒收空消息)
-    await sendTelegram(cfg, args.join(' ') || '✅ my-trading-view 推送测试');
+    await sendTelegram(cfg, args.join(' ') || '✅ OpenRegime 推送测试');
     console.log('已发送');
   }
 }

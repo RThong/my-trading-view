@@ -170,7 +170,7 @@ export function snapshotCanvas({ chart, origin, legend, layout, title, ink, foot
   }
   ctx.font = `12px ${fontFamily}`;
   ctx.globalAlpha = 0.6;
-  ctx.fillText('My Trading View', PAD, header + h + FOOTER / 2);
+  ctx.fillText('OpenRegime', PAD, header + h + FOOTER / 2);
   ctx.textAlign = 'right';
   ctx.fillText(footer, w - PAD, header + h + FOOTER / 2);
 
