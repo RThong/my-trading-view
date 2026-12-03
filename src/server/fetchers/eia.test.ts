@@ -1,6 +1,5 @@
 import { describe, test, expect } from 'bun:test';
-import { createEiaFetcher, weeksToFetch } from './eia';
-import { HISTORY_START_DATE, SEASONAL_BASELINE_YEARS } from '../config';
+import { createEiaFetcher, EIA_HISTORY_START, weeksToFetch } from './eia';
 
 function body(data: Array<{ period: string; value: number | null }>) {
   return new Response(JSON.stringify({ response: { data } }), { status: 200 });
@@ -79,18 +78,11 @@ describe('eia fetcher', () => {
   });
 });
 
-test('weeksToFetch:窗口必须盖住「展示起点再往前垫基准期年数」,且随时间自动跟进', () => {
+test('weeksToFetch:窗口盖住 EIA_HISTORY_START 到今天的整条历史,且随时间自动跟进', () => {
   // 不能只断言 URL 里有 `length=` —— 任何数值都满足,等于没测。
-  //
-  // ⚠️ 但本条也**不**覆盖「把 HISTORY_START_DATE 改小」:测试用同样两个常量重算 needed,
-  // 两边同步移动,对任何取值都恒真。它真正咬合的是**实现里漏掉垫基准期那一步** ——
-  // 去掉 `from.setFullYear(… - SEASONAL_BASELINE_YEARS)` 这条会 fail(已实测)。
-  const earliestNeeded = new Date(HISTORY_START_DATE);
-  earliestNeeded.setFullYear(earliestNeeded.getFullYear() - SEASONAL_BASELINE_YEARS);
-  const needed = (Date.now() - earliestNeeded.getTime()) / (7 * 86_400_000);
+  const needed = (Date.now() - Date.parse(EIA_HISTORY_START)) / (7 * 86_400_000);
 
   expect(weeksToFetch()).toBeGreaterThanOrEqual(needed);
-  // 也别拉过头:EIA 全历史从 1982 起,拉满是 674 KB × 6 条。留的头应在一年以内。
   expect(weeksToFetch()).toBeLessThan(needed + 52);
 });
 

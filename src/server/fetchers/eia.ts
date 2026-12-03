@@ -13,7 +13,6 @@
  */
 import type { Point } from '../analytics/regime';
 import { fetchWithTimeout } from './http';
-import { HISTORY_START_DATE, SEASONAL_BASELINE_YEARS } from '../config';
 
 type FetchFn = (url: string) => Promise<Response>;
 
@@ -24,21 +23,21 @@ type FetchFn = (url: string) => Promise<Response>;
  */
 export const EIA_FETCH_TIMEOUT_MS = 40_000;
 
+/** 周报最早的序列(库存)1982-08 起;2026-12-03 起整段拉、整段发(原先只拉 2018 往前垫基准期那段)。 */
+export const EIA_HISTORY_START = '1982-01-01';
+
 /**
- * 拉多少周 = 从「展示起点再往前垫 `SEASONAL_BASELINE_YEARS` 年」到今天。**必须算,不能写死。**
- * 曾经写死 780 周,到 2026 年只剩 ~65 周余量,再过两年就盖不住基准期了;
- * 而后果是无声的:`seasonalZ` 对样本不足的点直接跳过,图上最早那批 z 会悄悄消失,不报错。
+ * 拉多少周 = 从 `EIA_HISTORY_START` 到今天,即整条历史。**必须算,不能写死**:曾经写死 780 周,
+ * 随时间推移盖不住要的窗口,而后果是无声的(`seasonalZ` 对样本不足的点直接跳过,不报错)。
  *
- * 别去掉这个参数 —— EIA 的 `start`/`end` 都被服务端忽略,`length` 是唯一的裁剪手段;
- * 不传就是整条 1982 起的历史(单条 674 KB × 6 条)。
+ * 仍然传 `length`:EIA 的 `start` / `end` 都被服务端忽略,`length` 是唯一的裁剪手段,
+ * 显式传可以防 v2 默认条数哪天变了把历史截短。
  *
  * **导出只为可测**:窗口够不够是随时间漂移的性质,不能只靠「URL 里有 length=」那种断言
  * (任何数值都满足,等于没测)。
  */
 export function weeksToFetch() {
-  const from = new Date(HISTORY_START_DATE);
-  from.setFullYear(from.getFullYear() - SEASONAL_BASELINE_YEARS);
-  return Math.ceil((Date.now() - from.getTime()) / (7 * 86_400_000)) + 4; // +4 周缓冲
+  return Math.ceil((Date.now() - Date.parse(EIA_HISTORY_START)) / (7 * 86_400_000)) + 4; // +4 周缓冲
 }
 
 type EiaRow = { period: string; value: unknown };

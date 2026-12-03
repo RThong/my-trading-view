@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { PROJECT_ROOT } from '../config';
 import { createSwrCache } from '../swrCache';
 import { createFredFetcher } from '../fetchers/fred';
-import { createEiaFetcher } from '../fetchers/eia';
+import { createEiaFetcher, EIA_HISTORY_START } from '../fetchers/eia';
 import { fetchCboeIndexAsQuotes } from '../fetchers/cboeIndex';
 import { fetchFearGreed } from '../fetchers/cnnFearGreed';
 import { createYahooFetcher } from '../fetchers/yahoo';
@@ -65,7 +65,7 @@ import { cliffSeries, escalateSeries, rollingPctl, stageSeries, stressSeries } f
 import { nearMinusFar } from '../analytics/termStructure';
 import { openDb } from '../storage/db';
 import { getSecLatestFiled } from '../storage/repository';
-import { HISTORY_START_DATE, MACRO_HISTORY_START_DATE, SEASONAL_BASELINE_YEARS } from '../config';
+import { FROM_SOURCE, HISTORY_START_DATE, MACRO_HISTORY_START_DATE, SEASONAL_BASELINE_YEARS } from '../config';
 import type { FundTrim, SecFiled, SecLag } from '../../shared/aiChain';
 import {
   type RegimeBody,
@@ -176,8 +176,6 @@ async function fetchFresh(prev: RegimeCached | undefined): Promise<{ value: Regi
   // regime 自己缓存 6h:live/market 的 1h 缓存不能再叠一层,每次刷新都要求重拉(并发合并),
   // VIX 也才能和每次现拉的 VIX3M / VIXEQ 同频(否则内连接丢当天那根)
   const FRESH = { fresh: true };
-  // FRED 的默认起点 = 拉全历史(流动性几条源头 2002~2003 起,要从有值那天起显示;用户 2026-11-25 定)
-  const FRED_ALL = '1776-07-04';
   // 攻防那组序列两条腿(QQQ / XLP)任一沿用上次,整组都标沿用上次
   const AD_KEYS: SeriesKey[] = [
     'xlpQqq',
@@ -210,14 +208,14 @@ async function fetchFresh(prev: RegimeCached | undefined): Promise<{ value: Regi
 
   // 并行拉全部原始源。key 为内部名,后面映射到对外序列名。
   const src = {
-    walcl: fredSeries('WALCL', FRED_ALL),
+    walcl: fredSeries('WALCL', FROM_SOURCE),
     // TGA 取**周三时点** WDTGAL,与 WALCL(周三时点)同口径。别换回 WTREGEN:那是含周末的周平均,
     // 相减会把缴税日这类单日抽水摊平并滞后一周(实测 2026-09-09→16 准备金 −115B,用 WTREGEN 算反而 +12B)。
-    wdtgal: fredSeries('WDTGAL', FRED_ALL),
+    wdtgal: fredSeries('WDTGAL', FROM_SOURCE),
     // 准备金余额,周三时点(源为百万美元,对外 ÷1000 成十亿美元,见下方 put)。不用周平均 WRESBAL,理由同上。
-    reserves: fredSeries('WRBWFRBL', FRED_ALL),
-    rrp: fredSeries('RRPONTSYD', FRED_ALL),
-    rpo: fredSeries('RPONTSYD', FRED_ALL),
+    reserves: fredSeries('WRBWFRBL', FROM_SOURCE),
+    rrp: fredSeries('RRPONTSYD', FROM_SOURCE),
+    rpo: fredSeries('RPONTSYD', FROM_SOURCE),
     sofr: fredSeries('SOFR'),
     iorb: fredSeries('IORB'),
     // FRED 只留 3 年:长历史在库里(daily 的 credit_spread 组镜像),在下方 db 段合并,同 MOVE
@@ -227,19 +225,19 @@ async function fetchFresh(prev: RegimeCached | undefined): Promise<{ value: Regi
     stickyCpi: fredSeries('CORESTICKM159SFRBATL', MACRO_HISTORY_START_DATE), // Atlanta Fed 核心黏性价格 CPI(Sticky Price CPI less food & energy,YoY%,月频;不等于服务通胀)
     // 5y5y 通胀远期:剥掉近 5 年、只看第 6-10 年的通胀定价,比 10Y BEI 更贴"长期通胀锚"。日频 %。
     // 用 FRED 官方口径,不自己拿 2×BEI10 − BEI5 算 —— DGS/DFII 是固定期限收益率不是零息,自算是近似。
-    t5yifr: fredSeries('T5YIFR'),
+    t5yifr: fredSeries('T5YIFR', FROM_SOURCE),
     // Kim-Wright (2005) 三因子模型估的 10Y 零息期限溢价(Board of Governors,日频 %)。
     // ⚠️ 字段名必须带模型名:ACM(纽约联储)是另一套模型的同名指标,同一天可以差不少,
     // 两条并排看分歧带宽才是置信度,叫成 termPremium10y 会让两者被误当同一个东西。
-    tp10Kw: fredSeries('THREEFYTP10'),
+    tp10Kw: fredSeries('THREEFYTP10', FROM_SOURCE),
     // Kim-Wright 同一模型的 10Y 零息**拟合收益率**。单独没什么可看的,拉它是为了减出下面那条
     // 预期腿 —— 分解式 `长端 = 预期短端路径均值 + 期限溢价` 的左边一项,模型自己就发了,不必估。
     // (交接文档留的开放问题「KW 有没有配套预期短端序列」:没有直发,但 拟合 − 溢价 就是它,
     // 所以纽约联储 ACM 那个 10MB BIFF8 .xls 的 fetcher 不必为这条腿而写。)
-    kwFitted10: fredSeries('THREEFY10'),
+    kwFitted10: fredSeries('THREEFY10', FROM_SOURCE),
     // 政策利率目标区间(日频 %)。只当参照:算加息次数的基准是 SOFR 隔夜,不是区间中值(见 shared/calc/policyPath)。
-    fedTargetUpper: fredSeries('DFEDTARU'),
-    fedTargetLower: fredSeries('DFEDTARL'),
+    fedTargetUpper: fredSeries('DFEDTARU', FROM_SOURCE),
+    fedTargetLower: fredSeries('DFEDTARL', FROM_SOURCE),
     // SEP 点阵图中值。⚠️ FEDTARMD 的日期轴是「预测哪一年」(YYYY-01-01),FRED 只留最新一版 → 下面改记为年底。
     sepMedian: fredSeries('FEDTARMD'),
     sepMedianLr: fredSeries('FEDTARMDLR'),
@@ -288,7 +286,7 @@ async function fetchFresh(prev: RegimeCached | undefined): Promise<{ value: Regi
     fng: fetchFearGreed(),
     // 债市波动率 MOVE:日线 + meta 当日点(Yahoo 的 close 会整段返回 null,详见 fetchers/moveIndex)。
     // 库里还有 daily job 攒的补丁,在下方 db 段合并。
-    move: fetchMoveSeries(new Date(HISTORY_START_DATE)).then((r) => r.points),
+    move: fetchMoveSeries(new Date(0)).then((r) => r.points),
   };
   const names = Object.keys(src) as (keyof typeof src)[];
   // 美元指数 DXY 单独抓(要 OHLC 画蜡烛;全历史 1971→今,live 不落库)。moomoo OpenD 无 FX 行情权限。
@@ -307,13 +305,13 @@ async function fetchFresh(prev: RegimeCached | undefined): Promise<{ value: Regi
   const usdjpyBarsP = createYahooFetcher()
     .fetchDailyBars('JPY=X', new Date(0))
     .catch(() => null);
-  const jgbCurveP = fetchJgbCurve('2018-01-01').catch(() => null); // 一次拉,派生 2Y/10Y
+  const jgbCurveP = fetchJgbCurve(FROM_SOURCE).catch(() => null); // 一次拉,派生 2Y/10Y
   // 美债 par yield(财政部直发,当天新):一次拉,派生 10Y(利率波动率)/ 2Y(日元 carry 利差腿)。
   const ustP = fetchTreasuryCurve().catch(() => null);
   // TIPS 实际收益率(只取 10Y):ECY = 100/CAPE − 实际 10Y 的减数。2018 起(全站起点)。
   const ustRealP = fetchTreasuryRealCurve().catch(() => null);
-  const jgbVixP = fetchJgbVix('2018-01-01').catch(() => null);
-  const cftcJpyP = fetchCftcJpyNet('2018-01-01').catch(() => null);
+  const jgbVixP = fetchJgbVix(FROM_SOURCE).catch(() => null);
+  const cftcJpyP = fetchCftcJpyNet(FROM_SOURCE).catch(() => null);
   // MOF 周度跨境证券流(carry 的资金流上游)。一个 CSV 2005 起全历史 → 不落库
   const mofFlowsP = fetchMofWeeklyFlows().catch(() => null);
   // FINRA 保证金债务(美股融资余额,月频,1997 起一个 xlsx)。同比要往前垫一年,所以全量拉、算完再裁
@@ -357,7 +355,7 @@ async function fetchFresh(prev: RegimeCached | undefined): Promise<{ value: Regi
   const valuationP = track(['btcMvrv', 'btcAviv'], btcValuation(FRESH)).catch(warnNull('BRK 链上估值'));
   // VIX 期货持仓(TFF):波动率的 **positioning** 轴,和上面 VIX / 期限结构那组 **pricing** 轴互补。
   // 一次请求出两类(Asset Manager / Leveraged Money),别拆成两次。
-  const vixCotP = fetchCftcVixNetOi('2018-01-01').catch(() => null);
+  const vixCotP = fetchCftcVixNetOi(FROM_SOURCE).catch(() => null);
   // 日银产出缺口 + 潜在增速(**季度更新**,1/4/7/10 月第三个工作日发)。一次 GET 拿全历史 → 不落库。
   // 起点 1994 不是 HISTORY_START_DATE:季频序列从 2018 起只剩 30 来个点,读不出泡沫破灭后那段长期负缺口。
   const bojGapP = fetchBojGap().catch(() => null);
@@ -394,10 +392,10 @@ async function fetchFresh(prev: RegimeCached | undefined): Promise<{ value: Regi
   const shillerP = fetchShillerData().catch(warnNull('Shiller ie_data'));
   // HLW 自然利率 r*(纽约联储,**季频**,一年只发 4 次)。分解式里 L(名义长期中枢)= r* + T5YIFR 的前半。
   // 口径与陷阱见 fetchers/nyfedRstar 的文件头 —— 尤其「r* 是 L 不是减数」那条。
-  const rstarP = fetchHlwRstar(HISTORY_START_DATE).catch(() => null);
+  const rstarP = fetchHlwRstar(FROM_SOURCE).catch(() => null);
   // ACM 期限溢价(纽约联储,**月频**)。给同格的 Kim-Wright 当独立对照 —— 两条的间距才是产品。
   // 源是个无文档端点(图表取数用),挂了就归 unavailable:少一条对照线,主线照画。见 fetchers/nyfedAcm。
-  const acmP = fetchAcmTermPremium(HISTORY_START_DATE).catch(() => null);
+  const acmP = fetchAcmTermPremium(FROM_SOURCE).catch(() => null);
   // 核心 CPI / PCE 指数 + 各自的例行发布日。指数多拉一年给同比垫对照期;任一腿失败整组归 unavailable。
   // 从 MACRO_HISTORY_START_DATE 起(科网泡沫那轮);发布日 ALFRED 只到 CPI 1997-01 / PCE 2000-08。
   const yearBeforeStart = `${Number(MACRO_HISTORY_START_DATE.slice(0, 4)) - 1}${MACRO_HISTORY_START_DATE.slice(4)}`;
@@ -414,7 +412,7 @@ async function fetchFresh(prev: RegimeCached | undefined): Promise<{ value: Regi
   // 油品近月期货(Yahoo 连续近月,自带全历史,live 不落库)。派生油市结构 + 汽油 YoY。
   const yahooClose = (sym: string): Promise<Point[] | null> =>
     createYahooFetcher()
-      .fetchDailyBars(sym, new Date(HISTORY_START_DATE))
+      .fetchDailyBars(sym, new Date(0))
       .then((bars) => bars.map((b) => ({ date: b.tradeDate, value: b.close })))
       .catch(() => null);
   // 各标的已 catch→null,Promise.all 不会拒绝;先建后 await(与其它源同批),
@@ -592,7 +590,7 @@ async function fetchFresh(prev: RegimeCached | undefined): Promise<{ value: Regi
     else unavailable.push(name);
   };
 
-  // 多拉的对照期(季节 z 的基准年、同比的前一年)不画到图上:别的线都从 HISTORY_START_DATE 起,混着会让 hover 对不上。
+  // 多拉的对照期(季节 z 的基准年、同比的前一年)不画到图上:给仍截到 HISTORY_START_DATE 的源用(全历史的源不经这里)。
   const fromHistoryStart = (rows: Point[]) => rows.filter((p) => p.date >= HISTORY_START_DATE);
   const fromMacroStart = (rows: Point[]) => rows.filter((p) => p.date >= MACRO_HISTORY_START_DATE);
 
@@ -701,7 +699,7 @@ async function fetchFresh(prev: RegimeCached | undefined): Promise<{ value: Regi
   );
   // 周频同比比 52 周前同一周。申込日会因假日挪动(周五放假提前到周四、年末记 12-30),所以带 ±3 天容差找最近的一周;
   // 严格同一天的话 2018 起约 6% 的周对不上(449 周缺 27 周),带容差后剩 3 周:黄金周 / 年末偶有整周不发,或去年那周挪得超过 3 天
-  put('jpMarginBuyYoy', jpMargin ? fromHistoryStart(yoyPctWeekly(jpMargin, 3)) : undefined);
+  put('jpMarginBuyYoy', jpMargin ? yoyPctWeekly(jpMargin, 3) : undefined);
   put('jpFlowOutBonds', flow52w('outBonds') ?? undefined);
   put('jpFlowOutEquity', flow52w('outEquity') ?? undefined);
   put('jpFlowInEquity', flow52w('inEquity') ?? undefined);
@@ -735,8 +733,7 @@ async function fetchFresh(prev: RegimeCached | undefined): Promise<{ value: Regi
   put('jpPotWorkers', bojGap?.potWorkers);
   // 日本长端分解:期限溢价 + 预期短端(日频)、r* 及其 95% 区间(季频)。
   // ⭐ 实测 `期限溢价 + 预期短端 − MOF 名义 10Y` 残差恒为 0 —— 这套分解重构的就是同一条曲线,不是第三方近似。
-  // **基准是 MOF 全历史 CSV(1986 起)下的 7724 个重叠日**;拿面板自己的 `jgb10y`(2018 起)复现只会得到
-  // 2071 天,不是注释写错了。
+  // **基准是 MOF 全历史 CSV(1986 起)下的 7724 个重叠日**(面板的 `jgb10y` 2026-12-03 起也是全历史)。
   // ⚠️ r* 与这两条**不是一套口径**:它是实际利率(日银自然利子率定义),那两条是名义。别在任何一层相减或比高低。
   put('jpTp10Nakajima', nakajima?.termPremium10);
   put('jpExpShort10Nakajima', nakajima?.expectedRate10);
@@ -769,7 +766,7 @@ async function fetchFresh(prev: RegimeCached | undefined): Promise<{ value: Regi
   // 企业物价同比(对照月精确命中,不往前贴 —— 见 monthlyAnnualizedPct)。指数最新月可能是 null,解析时已跳过。
   put('jpCgpiYoy', cgpi ? fromHistoryStart(monthlyAnnualizedPct(cgpi.PRCG20_2200000000, 12)) : undefined);
   put('jpCoreCoreCpiYoy', coreCoreCpi ?? undefined);
-  put('gex', gex ? fromHistoryStart(gex) : undefined);
+  put('gex', gex ?? undefined);
   // 指数宽度:标普 1996 起、纳指 2024-03-18 起全给;涨跌线与 McClellan 先用全段算再出(预热与累加起点不受裁剪影响)
   (
     [
@@ -812,8 +809,14 @@ async function fetchFresh(prev: RegimeCached | undefined): Promise<{ value: Regi
   put('lmiFlowUnemp', cflmi?.flowRate);
   put('lmiHiring', cflmi?.hiring);
   put('lmiSeparations', cflmi?.separations);
-  put('jpCiLeading', ci ? fromHistoryStart(ci.map((m) => ({ date: m.date, value: m.leading }))) : undefined);
-  put('jpCiCoincident', ci ? fromHistoryStart(ci.map((m) => ({ date: m.date, value: m.coincident }))) : undefined);
+  put(
+    'jpCiLeading',
+    ci?.map((m) => ({ date: m.date, value: m.leading })),
+  );
+  put(
+    'jpCiCoincident',
+    ci?.map((m) => ({ date: m.date, value: m.coincident })),
+  );
   put('jpInflExp1y', tankan?.[TANKAN_INFL_EXP[0]]);
   put('jpInflExp5y', tankan?.[TANKAN_INFL_EXP[1]]);
   put(
@@ -824,7 +827,7 @@ async function fetchFresh(prev: RegimeCached | undefined): Promise<{ value: Regi
   // current 的历史值是今天用全部数据回头重画的,不是当时看得到的值(前视偏差)。
   put('rstarHlwCurrent', rstar?.length ? rstar : undefined);
   put('tp10Acm', acm ?? undefined);
-  put('policyRateSkew', kcPrs ? fromHistoryStart(kcPrs) : undefined);
+  put('policyRateSkew', kcPrs ?? undefined);
   // 联储自己定价的 r*:长期名义中性利率 − 2% 通胀目标,与 HLW 同为实际口径才能并排。
   // 取整到 0.01:SEP 本身只给到 0.1,不取整会冒出 1.1000000000000001 这种浮点尾巴。
   put(
@@ -1019,7 +1022,11 @@ async function fetchFresh(prev: RegimeCached | undefined): Promise<{ value: Regi
   // 换月错配日(0 / 1,画背景色带):到期日按 WTI 自己的交易日推,两种错配都只由 WTI 到期日决定
   const roll = wti && rollMismatchFlags(wti.map((p) => p.date));
   put('oilRollCrack', roll?.crack);
-  put('oilRollBrentWti', roll?.brentWti);
+  // ICE Brent 约从 2016-03 合约起才改成月末到期,之前在交割月前约 15 天(月中)到期,上面的规则推不了 → 只从 2016-02 起发
+  put(
+    'oilRollBrentWti',
+    roll?.brentWti.filter((p) => p.date >= '2016-02-01'),
+  );
   // 单日艘数小、噪声大(危机期 0~8 艘来回跳),发 7 日均。源连续每日(含周末),按点数取窗即按天。
   // ponytail: 不校验日期连续(2019 起实测一天不缺);源若冒出缺日,只是那几点的窗口跨过 7 天以上、平滑变宽,不会画错值
   const hormuz7d = (k: 'total' | 'tanker') =>
@@ -1034,12 +1041,12 @@ async function fetchFresh(prev: RegimeCached | undefined): Promise<{ value: Regi
   // EIA 周报八条实物原始序列 → 十条对外线。**水位只发炼厂开工率** —— 它是有绝对刻度的(口播的"98%"就是它,
   // 且 100% 是硬顶,一眼看得出还剩多少余量)。库存/出口的裸水位单看不携带信息
   // (1.05 亿桶是高是低取决于现在是 3 月还是 9 月),所以库存两条与出口只发季节 z。
-  // EIA 多拉的那几年历史(展示起点再往前垫 SEASONAL_BASELINE_YEARS 年,约 2013 起)是**给季节 z 当基准期用的**,不该画到图上(别的线都从 2018 起,
-  // 混在一起会让 hover 对不上)。所以先算 z 再裁 —— 顺序反了就等于把基准期一起砍掉。
+  // EIA 从源头 1982 起整段拉、整段发(2026-12-03 起;原先只发 2018 起)。季节 z 头 SEASONAL_BASELINE_YEARS 年
+  // 没有满基准期,seasonalZ 自然不出点。
   const seasonal = (rows: Point[] | null) =>
-    seasonalZFrom(rows, { years: SEASONAL_BASELINE_YEARS, from: HISTORY_START_DATE });
+    seasonalZFrom(rows, { years: SEASONAL_BASELINE_YEARS, from: EIA_HISTORY_START });
 
-  put('refUtil', refUtil ? fromHistoryStart(refUtil) : undefined);
+  put('refUtil', refUtil ?? undefined);
   put('refUtilZ5y', seasonal(refUtil));
   put('distStocksZ5y', seasonal(distStocks));
   put('gasStocksZ5y', seasonal(gasStocks));
@@ -1050,12 +1057,12 @@ async function fetchFresh(prev: RegimeCached | undefined): Promise<{ value: Regi
   // 有判别力的是「一桶原油出多少柴油」(收率)和「比去年多炼了,柴油有没有跟着多出来」(同比)。
   // 开工率那格已经答了「开多狠」,这里不重复发加工量水位。
   const yieldPct = distillateYield(distProd, crudeRuns);
-  put('distYield', yieldPct && fromHistoryStart(yieldPct));
-  put('crudeRunsYoy', crudeRuns ? fromHistoryStart(yoyPctWeekly(crudeRuns)) : undefined);
-  put('distProdYoy', distProd ? fromHistoryStart(yoyPctWeekly(distProd)) : undefined);
+  put('distYield', yieldPct ?? undefined);
+  put('crudeRunsYoy', crudeRuns ? yoyPctWeekly(crudeRuns) : undefined);
+  put('distProdYoy', distProd ? yoyPctWeekly(distProd) : undefined);
   // 表观需求只发 4 周均同比(EIA 周报自己的头条口径):单周噪声大(周变化中位数:馏分油约 7.7%、汽油约 2.9%),
   // 水位又带强季节(汽油夏高冬低),单看答不了「需求比去年强还是弱」。
-  const demandYoy = (rows: Point[] | null) => (rows ? fromHistoryStart(yoyPctWeekly(rollingMean(rows, 4))) : undefined);
+  const demandYoy = (rows: Point[] | null) => (rows ? yoyPctWeekly(rollingMean(rows, 4)) : undefined);
   put('distDemandYoy', demandYoy(distDemand));
   put('gasDemandYoy', demandYoy(gasDemand));
   // 零售泵价与零售加价。**加价才是可测量,泵价水位不是** —— 家庭体感钉的是泵价,
@@ -1063,13 +1070,10 @@ async function fetchFresh(prev: RegimeCached | undefined): Promise<{ value: Regi
   // 加价 = 泵价 − 同口径批发($/gal 直接减,不 ×42),锚在零售的周一上(见 analytics/retailMargin)。
   // ⚠️ 汽油那条是判别腿:柴油加价走阔时,对照汽油才分得清「全行业零售在加价」还是「柴油独有」。
   //    材料整条论证(柴油打供应链、汽油打家庭出行)靠的正是「柴油独有」。
-  const dieselRetailS = dieselRetail && fromHistoryStart(dieselRetail);
-  const gasRetailS = gasRetail && fromHistoryStart(gasRetail);
-
-  put('dieselRetail', dieselRetailS ?? undefined);
-  put('gasRetail', gasRetailS ?? undefined);
-  put('dieselRetailMargin', retailMargin(dieselRetailS, diesel));
-  put('gasRetailMargin', retailMargin(gasRetailS, rbob));
+  put('dieselRetail', dieselRetail ?? undefined);
+  put('gasRetail', gasRetail ?? undefined);
+  put('dieselRetailMargin', retailMargin(dieselRetail, diesel));
+  put('gasRetailMargin', retailMargin(gasRetail, rbob));
   // 汽油 RBOB 同比:CPI 汽油分项的高频前瞻,进「通胀来源」与薪资/核心黏性 CPI 并读。
   const rbobYoyS = rbob ? yoyPct(rbob) : null;
   put('rbobYoy', rbobYoyS?.length ? rbobYoyS : undefined);

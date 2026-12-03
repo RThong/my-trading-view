@@ -14,6 +14,12 @@ export const HISTORY_START_DATE = '2018-01-01';
 export const MACRO_HISTORY_START_DATE = '1995-01-01';
 
 /**
+ * 「从源头首日起拉」的哨兵起点:给支持日期下限的读时现拉源当 since(Yahoo 不收 1970 前,用 new Date(0))。
+ * 2026-12-03 起利率 / 仓位 / 日本 / 能源等源都放到全历史(用户定);报警分位仍按 2018 起(PCTL_SINCE)。
+ */
+export const FROM_SOURCE = '1776-07-04';
+
+/**
  * ETF 现货(server/live/market 读时现拉,算 VRP 等)的起始日:拉到上市日(SPY 1993,早于它的日期 Yahoo 自然不回)。
  * 单独于 HISTORY_START_DATE:K 线长周期均线要够长的历史才收敛 —— 周线 EMA365 只从 2018 起算,
  * 2026-09 比全历史低 8.9(498.5 vs 507.4)。只 Yahoo 一次请求,数据量可忽略。
@@ -21,13 +27,10 @@ export const MACRO_HISTORY_START_DATE = '1995-01-01';
 export const PRICE_HISTORY_START_DATE = '1993-01-01';
 
 /**
- * 季节 z 的基准期年数。**必须单一真源** —— 它同时决定两件事:
- *  · `analytics/seasonalZ` 往前取几年的同期样本;
- *  · `fetchers/eia` 要多拉多少周(展示起点再往前垫这么多年)。
+ * 季节 z 的基准期年数(`analytics/seasonalZ` 往前取几年的同期样本)。
  *
- * `seasonalZ` 的 `years` **刻意没有默认值**(类型上必填),就是为了逼调用方从这里取。
- * 两处各写一个 5 的话,改动任一处就静默失配,而失效形式是无声的:
- * 拉取窗口盖不住基准期 → `seasonalZ` 对样本不足的点直接跳过 → 图上最早那批 z 悄悄消失,不报错。
+ * `seasonalZ` 的 `years` **刻意没有默认值**(类型上必填),就是为了逼调用方从这里取,
+ * 免得各处各写一个 5、改一处就静默失配。EIA 2026-12-03 起整段拉全历史,不再按它垫拉取窗口。
  */
 export const SEASONAL_BASELINE_YEARS = 5;
 // ⚠️ 改这个数要连带改对外序列名(`refUtilZ5y` / `distStocksZ5y` … 把 5 写进了名字),否则名字会说谎。

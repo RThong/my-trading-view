@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { createSwrCache } from '../swrCache';
 import { createFredFetcher } from '../fetchers/fred';
 import { preferLive, type Point } from '../analytics/regime';
-import { HISTORY_START_DATE, PROJECT_ROOT } from '../config';
+import { FROM_SOURCE, HISTORY_START_DATE, PROJECT_ROOT } from '../config';
 import { openDb } from '../storage/db';
 import { getMarketSeries } from '../storage/repository';
 import {
@@ -141,9 +141,9 @@ async function buildBei(startYear?: number): Promise<CurveBody> {
   );
 }
 
-// JGB 收益曲线(MOF 官方 CSV,2018 起,15 档含 2Y)。缺档进 unavailable。
+// JGB 收益曲线(MOF 官方 CSV,源头全历史,15 档含 2Y;2026-12-03 前只给 2018 起)。缺档进 unavailable。
 async function buildJgb(): Promise<CurveBody> {
-  const c = await fetchJgbCurve('2018-01-01');
+  const c = await fetchJgbCurve(FROM_SOURCE);
   const unavailable = c.tenors.filter((t) => !c.series[t]?.length);
   return { tenors: c.tenors, series: c.series, unavailable };
 }
