@@ -517,11 +517,15 @@ TradingView
 - ~~L1-2 无前视约定写进 AGENTS.md~~ ✅ 2026-11-30
 
 **只能回家做（真实库在家里）**
+- **内置 tab 迁进看板文件 `data/dashboard.json`**（2026-12-03 定，整件在家做；`dashboard.json` 目前只在家那台）：
+  ① 先让文件有历史、两台同步：建私有仓库（如 `RThong/mtv-dashboard`），`data/dashboard.json` 软链接过去（`open-regime` 是公开仓库，看板不能进它；软链接后别跑 `git clean -x` 系列）；
+  ② 再迁 18 个纯写死、不挂报警规则、非代码生成的 tab：信用 利差走势 / 杠杆，流动性，情绪 Gamma，宏观 美元 / ISM 景气 / 就业 / GDP，日本 资金流 / 银行 / 通胀 / 景气 / 产出缺口 / 长端分解 / 实际利率，利率 定价走势，AI 算力价格，特色指标 攻防（美元的 `FICC_TRIANGLE`、攻防说明里的指标常量会冻成拷贝）；
+  ③ 不迁：挂 `alertRules` 的 15 个（`ruleMarks` 现取切点、今日变化条按 tab id 跳转）、代码生成的（期限走势 6 个、期权各标的、买方合计、产业链）、非 ChartDoc 的（收益曲线类、加息定价、踩踏、数据健康）。迁后 `docs.test` 管不到这些 doc（序列 id 拼错只靠页面红条），旧书签 `#/<视角>/<tab>` 变 `#/c/...`
 - ~~**轮动阶段指标逐日对账**~~ ✅ 已完成（2026-12-02）：截止 2026-12-01 与服务端 8 条 `rp*` 序列逐日全部一致，对账脚本已删，结果记在 [`docs/pine-like-indicators.md`](docs/pine-like-indicators.md) §7
 - ~~**SPX 30 天 25Δ 回填 + 对照**~~ ✅ 已完成（2026-11-20）：回填 1058 个交易日（2022-09-01 起，只缺 2025-01-08：和国葬休市日配成一对、源报无数据）；与 moomoo 的 SPY 25Δ 重叠 105 天，skew 平均差 +0.20pp、平均绝对差 0.44pp、水平相关 0.91、日变化相关 0.82 → SPY 的 25Δ 两格换成 SPX 30 天，SPY 不再抓链（`marketCatalog` 的 SPY `optionSource: 'none'`）
-- **期权切 CBOE 主源**（已定要切，最早约 11-27 验收通过后；CBOE 延迟期权接口 2026-11-19 起被 Cloudflare 拦(不带 `Referer: https://www.cboe.com/` 一律 403;同一天 GitHub 上多个项目同报,无官方说明)。11-21 已定加 `Referer`：本机与存档都恢复，GitHub Actions 上实测 7 个标的全通；剩下要定的是切不切主源（`Referer` 随时可能失效）；见 `docs/options-cboe-switch.md` 开头）原计划 11-21 起的周末，约 3 小时：先补「VIX 缺可用存档且已进夜盘 → 记缺失 / partial」（`docs/options-cboe-switch.md` 第 3 步末的「⚠️ 切主源前要补」，约 30 分钟），再按该文档逐步切换
+- ~~**期权切 CBOE 主源**~~ ✅ 已完成（2026-11-30，`61adb86`）：moomoo / OpenD 下线，过程与验收见 `docs/options-cboe-switch.md`
 - ~~**清掉改现拉后的旧数据**~~ ✅ 已完成（2026-11-24）：见下面「能现拉的落库源换成现拉」那条的 ①
-- **库放 GitHub、由 Actions 跑 daily**（2026-11-18 提出，2026-11-19 定做）：本机不再跑定时任务、两台电脑看同一份库。云 IP 已实测全通；等 CBOE 切换（11-21）后按 `docs/db-on-github.md` 搭 workflow
+- ~~**库放 GitHub、由 Actions 跑 daily**~~ ✅ 已完成（2026-12-02）：唯一写库方是 `market-snapshots` 的 `db.yml`，本机只 pull，见 `docs/db-on-github.md`
 - ~~数据健康页门槛：用全量库看误报再调~~ ✅ 已完成（2026-11-17，见 L0-1 的「校准」）
 - ~~报警规则的滞后带宽度（`exitPad`）：看历史切换次数再调~~ ✅ 已完成（2026-11-17，见 L3-1 的「校准」）
 - ~~**能现拉的落库源换成现拉**~~ ✅ 已完成（2026-11-17）：ETF / VIX / BTC 现货、CBOE 波动率指数（VIX 家族 / VRP 隐含腿 / VVIX / SKEW）、Deribit DVOL、BRK 链上改读时现拉（`server/live/market`，1h 缓存、过期就等重拉、拉失败或被截短沿用上一份 + 落盘快照）；换之前逐日对账，重叠期每一天每个数与库里相等，VRP 八个标的新旧输出逐点相等。daily `vrp_inputs`、crypto `btc_price` / `btc_supply_density` 三组已删。剩两件：① ~~2026-11-24 没问题再清库~~ ✅ 2026-11-24 已清（`price_eod` 整表、`market_series` 里这几条、~~`job_run` 里三组旧记录~~ 2026-11-20 已删；`scripts/export-csv.sh` 已改为只导 25Δ）；② ~~ETF 蜡烛带成交量~~ ✅ 2026-11-18：前端固定 ETF 改走 `/api/yahoo/history`（与 `yh:` 同一条路、自带成交量），`/api/price` 删掉；服务端算 VRP / regime 仍用 `server/live/market`。
