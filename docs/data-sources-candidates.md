@@ -801,6 +801,18 @@ CI / DI 的**先行指数**，日本景气拐点的标准判据。
 
 ---
 
+## 4.7 Vibe-Research 对照：看过、判为不接（2026-12-03）
+
+`github.com/simonlin1212/Vibe-Research`：A 股为主的个股投研工作台，168 个数据端点，大多是 A 股 / 港股个股层面。下面几个是和本项目有关的，都实测拉通过，评估后不接。借鉴的两个做法记在 ROADMAP 的 L1-3（数据源目录由代码生成）与 L4-5（裁决点）。
+
+- **FinMind 台股月营收**（`api.finmindtrade.com/api/v4/data?dataset=TaiwanStockMonthRevenue&data_id=<代码>`，免 key，不带 key 超配额回 402）：一次给全历史（广达 2382 从 2002-02 起）。不接：只要台积电，而 `TWSE_TSM_REV_M` 已经 2014-12 起逐月不缺（TWSE 续新月份、6-K 补历史），FinMind 只多 2014 年以前。⚠️ 要加别的台股公司时再看：TWSE `t187ap05_L` 本来就给全体上市公司最新一月，只缺历史，那时 FinMind 可当历史源（候选：纬颖 6669、广达 2382、台光电 2383；鸿海营收大头是 iPhone，不适合）
+- **Kalshi 预测市场**（`/series/{s}/markets/{t}/candlesticks?period_interval=1440`，免 key，有日 K）：`KXFED`（每次议息会议的利率档位）可对照 `oisHikes`，另有「当年衰退」合约（2025-07 起 506 根日 K）。不接：合约按年到期、没有连续序列，要自己滚动拼接；利率路径已有 SOFR OIS
+- **FINRA Reg SHO 每日空头成交**（`cdn.finra.org/equity/regsho/daily/CNMSshvol{YYYYMMDD}.txt`，免 key，合并口径约 2018-08 起，更早回 403）：不接：混着做市商为提供流动性做的卖空，不等于看空仓位，噪音大
+- **500.farm（Vast.ai GPU 租金中位 + 出租率）**：H100 2024-01 起全段，唯一能回填长历史的 GPU 租金源；不接，GPU 租赁价只留 Ornn 一个源（见 AGENTS.md「查过、确认没有的」GPU 一行）
+- **DRAM 现货**：它用的是 GitHub 上一个 0 star 的个人仓库，转录 DRAMeXchange，2026-05 才开始；ddr4 那个仓库已 404。不可靠
+
+---
+
 ## 5. 什么时候该抽公共代码
 
 现在**不要**建「通用数据源注册表」。仓库里该有的注册表已经有了，且都是加一行的形态：
