@@ -198,7 +198,8 @@ export const SERIES_META: Record<RegimeSeries, SeriesMeta> = {
   netLiquidity: { label: '净流动性', category: '信用·流动性', freq: '周', unit: '$B', aliases: ['liquidity'] },
   reverseRepo: daily('信用·流动性', '逆回购 RRP', '$B', ['rrp']),
   reserves: { label: '准备金', category: '信用·流动性', freq: '周', unit: '$B' },
-  repoUsage: daily('信用·流动性', '回购用量 (隔夜正回购)', '$B'),
+  tgaDaily: daily('信用·流动性', 'TGA 日度余额 (财政部 DTS)', '$B', ['tga', '财政部现金', 'dts']),
+  repoUsage: daily('信用·流动性', '回购用量 (隔夜正回购全口径)', '$B', ['repo', 'srf']),
   repoStress: daily('信用·流动性', '回购压力 IORB − SOFR', '%'),
 
   // ── 通胀·宏观
@@ -693,6 +694,7 @@ export const DERIVED: Partial<Record<RegimeSeries, 'calc' | 'server'>> = {
   spxMcClellan: 'server', // (上涨 − 下跌) / (上涨 + 下跌) × 1000 的 19 日 − 39 日 EMA
   ndxMcClellan: 'server',
   reserves: 'server', // 源是百万美元,÷1000 换成十亿美元(乘常数)
+  tgaDaily: 'server', // 同上(财政部 DTS,百万 → 十亿)
   initialClaims: 'server', // 人 → 千人,周六改标周五
   continuingClaims: 'server',
   coreCapexOrders: 'server', // 百万 → 十亿美元

@@ -29,6 +29,7 @@ import { fetchMofWeeklyFlows } from '../fetchers/mofSecurities';
 import { fetchFinraMargin } from '../fetchers/finraMargin';
 import { fetchJpxMarginBuy } from '../fetchers/jpxMargin';
 import { fetchKcPrs } from '../fetchers/kcFedPrs';
+import { fetchTga } from '../fetchers/dtsTga';
 import { fetchCabinetCi } from '../fetchers/cabinetCi';
 import { fetchCflmi } from '../fetchers/chicagoLmi';
 import { fetchGex } from '../fetchers/squeezemetrics';
@@ -215,7 +216,9 @@ async function fetchFresh(prev: RegimeCached | undefined): Promise<{ value: Regi
     // 准备金余额,周三时点(源为百万美元,对外 ÷1000 成十亿美元,见下方 put)。不用周平均 WRESBAL,理由同上。
     reserves: fredSeries('WRBWFRBL', FROM_SOURCE),
     rrp: fredSeries('RRPONTSYD', FROM_SOURCE),
-    rpo: fredSeries('RPONTSYD', FROM_SOURCE),
+    // 隔夜正回购**全口径**(国债 + 机构债 + MBS 抵押,含 SRF;不含期限回购)。别换回只含国债抵押的 RPONTSYD:
+    // 2026-11-30 月末大头是 MBS 抵押,全口径 41.7B、RPONTSYD 只 8.2B。
+    rpo: fredSeries('RPONTTLD', FROM_SOURCE),
     sofr: fredSeries('SOFR'),
     iorb: fredSeries('IORB'),
     // FRED 只留 3 年:长历史在库里(daily 的 credit_spread 组镜像),在下方 db 段合并,同 MOVE
@@ -326,6 +329,8 @@ async function fetchFresh(prev: RegimeCached | undefined): Promise<{ value: Regi
   const jpMarginP = fetchJpxMarginBuy().catch(warnNull('JPX 信用残'));
   // 堪萨斯城联储政策利率偏度(1989 起日频,一个 CSV)。解析器在表头 / 坏行时抛错,同样出声
   const kcPrsP = fetchKcPrs().catch(warnNull('KC Fed 政策利率偏度'));
+  // 财政部 DTS 日度 TGA(2005-10 起,T+1;只单独展示,净流动性仍用周三 WDTGAL,见 fetchers/dtsTga)
+  const tgaP = fetchTga().catch(warnNull('财政部 DTS TGA'));
   // 内閣府景気動向指数 CI(月频,1985 起一个 xlsx,速報后会改訂 → 现拉最新)
   const ciP = fetchCabinetCi().catch(warnNull('内閣府 CI'));
   // 芝加哥联储 CFLMI(月频,2008-07 起,一个 JSON;每月两次发布,现拉最新)
@@ -476,6 +481,7 @@ async function fetchFresh(prev: RegimeCached | undefined): Promise<{ value: Regi
     margin: marginP,
     jpMargin: jpMarginP,
     kcPrs: kcPrsP,
+    tga: tgaP,
     ci: ciP,
     cflmi: cflmiP,
     gex: gexP,
@@ -542,6 +548,7 @@ async function fetchFresh(prev: RegimeCached | undefined): Promise<{ value: Regi
   const margin = await marginP;
   const jpMargin = await jpMarginP;
   const kcPrs = await kcPrsP;
+  const tga = await tgaP;
   const ci = await ciP;
   const cflmi = await cflmiP;
   const gex = await gexP;
@@ -828,6 +835,7 @@ async function fetchFresh(prev: RegimeCached | undefined): Promise<{ value: Regi
   put('rstarHlwCurrent', rstar?.length ? rstar : undefined);
   put('tp10Acm', acm ?? undefined);
   put('policyRateSkew', kcPrs ?? undefined);
+  put('tgaDaily', tga ?? undefined);
   // 联储自己定价的 r*:长期名义中性利率 − 2% 通胀目标,与 HLW 同为实际口径才能并排。
   // 取整到 0.01:SEP 本身只给到 0.1,不取整会冒出 1.1000000000000001 这种浮点尾巴。
   put(
