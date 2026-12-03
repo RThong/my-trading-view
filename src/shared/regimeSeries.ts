@@ -38,6 +38,9 @@ export const REGIME_SERIES = [
   'reserves',
   // 财政部 DTS 日度 TGA 余额(十亿美元,T+1),只单独一格;净流动性里的 TGA 仍是周三 WDTGAL
   'tgaDaily',
+  // 纽约联储每月国债购买计划量(十亿美元,每期一点落在起始日、按阶梯画):储备管理购买 RMP / 再投资
+  'rmpPlanned',
+  'tsyReinvestPlanned',
   'repoUsage',
   'wages',
   // 就业(「宏观 · 就业」):官方失业率 UNRATE(FRED)+ 芝加哥联储 CFLMI 三条(月频 %,日期 = 当月 1 日)

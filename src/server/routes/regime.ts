@@ -30,6 +30,7 @@ import { fetchFinraMargin } from '../fetchers/finraMargin';
 import { fetchJpxMarginBuy } from '../fetchers/jpxMargin';
 import { fetchKcPrs } from '../fetchers/kcFedPrs';
 import { fetchTga } from '../fetchers/dtsTga';
+import { fetchRmpPlans } from '../fetchers/nyfedRmp';
 import { fetchCabinetCi } from '../fetchers/cabinetCi';
 import { fetchCflmi } from '../fetchers/chicagoLmi';
 import { fetchGex } from '../fetchers/squeezemetrics';
@@ -331,6 +332,8 @@ async function fetchFresh(prev: RegimeCached | undefined): Promise<{ value: Regi
   const kcPrsP = fetchKcPrs().catch(warnNull('KC Fed 政策利率偏度'));
   // 财政部 DTS 日度 TGA(2005-10 起,T+1;只单独展示,净流动性仍用周三 WDTGAL,见 fetchers/dtsTga)
   const tgaP = fetchTga().catch(warnNull('财政部 DTS TGA'));
+  // 纽约联储每月国债购买计划量(RMP + 再投资,2022-10 起;页面文字解析,句式认不出整条抛,见 fetchers/nyfedRmp)
+  const rmpP = fetchRmpPlans().catch(warnNull('纽约联储 RMP 计划'));
   // 内閣府景気動向指数 CI(月频,1985 起一个 xlsx,速報后会改訂 → 现拉最新)
   const ciP = fetchCabinetCi().catch(warnNull('内閣府 CI'));
   // 芝加哥联储 CFLMI(月频,2008-07 起,一个 JSON;每月两次发布,现拉最新)
@@ -482,6 +485,7 @@ async function fetchFresh(prev: RegimeCached | undefined): Promise<{ value: Regi
     jpMargin: jpMarginP,
     kcPrs: kcPrsP,
     tga: tgaP,
+    rmp: rmpP,
     ci: ciP,
     cflmi: cflmiP,
     gex: gexP,
@@ -549,6 +553,7 @@ async function fetchFresh(prev: RegimeCached | undefined): Promise<{ value: Regi
   const jpMargin = await jpMarginP;
   const kcPrs = await kcPrsP;
   const tga = await tgaP;
+  const rmpPlans = await rmpP;
   const ci = await ciP;
   const cflmi = await cflmiP;
   const gex = await gexP;
@@ -836,6 +841,8 @@ async function fetchFresh(prev: RegimeCached | undefined): Promise<{ value: Regi
   put('tp10Acm', acm ?? undefined);
   put('policyRateSkew', kcPrs ?? undefined);
   put('tgaDaily', tga ?? undefined);
+  put('rmpPlanned', rmpPlans?.rmp);
+  put('tsyReinvestPlanned', rmpPlans?.reinvest);
   // 联储自己定价的 r*:长期名义中性利率 − 2% 通胀目标,与 HLW 同为实际口径才能并排。
   // 取整到 0.01:SEP 本身只给到 0.1,不取整会冒出 1.1000000000000001 这种浮点尾巴。
   put(

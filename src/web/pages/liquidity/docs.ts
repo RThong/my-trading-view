@@ -11,6 +11,39 @@ export const LIQUIDITY_DOCS = {
     v: 1,
     panes: [
       {
+        id: 'p0',
+        stretch: 1,
+        scales: [{ id: 'right', side: 'right' }],
+        layers: [
+          {
+            id: 'l0',
+            series: 'rmpPlanned',
+            scale: 'right',
+            color: '#0ea5e9',
+            title: '储备管理购买 RMP 计划量 (纽约联储,十亿美元/期)',
+            render: { kind: 'line', step: true },
+          },
+          {
+            id: 'l0b',
+            series: 'tsyReinvestPlanned',
+            scale: 'right',
+            color: '#94a3b8',
+            title: '国债再投资计划量 (参照,十亿美元/期)',
+            render: { kind: 'line', step: true },
+          },
+        ],
+        desc: [
+          '定义:纽约联储操作台每月(约每月中旬到下月中旬为一期)公布的国债二级市场购买**计划量**,分储备管理购买(RMP)与到期再投资两块。',
+          'RMP > 0 = 美联储主动买短债新增准备金,去抵货币流通 / TGA 的自然抽水;RMP = 0 = 这一侧不再补,准备金只能靠 TGA 回落 / RRP 释放。',
+          '再投资只是把到期的持仓滚回去,资产负债表规模不变,作参照。',
+          '',
+          '⚠️ 是计划量,不是执行量(实际成交看纽约联储逐场结果)。',
+          '⚠️ RMP 为零 ≠ 准备金不够 —— 是「联储不再主动加」;缺不缺水看准备金水位和回购压力那两格。',
+          '⚠️ 2022-10 起画:之前是 QE 大额购买(既非 RMP 也非再投资),2019-10 ~ 2020-03 那轮每月 600 亿的 RMP 不在图上。',
+          '⚠️ 每期一点落在起始日,阶梯一直延到下一期;表里空着的月份 = 那月没有购买计划。',
+        ].join('\n'),
+      },
+      {
         id: 'p1',
         stretch: 1,
         scales: [{ id: 'right', side: 'right' }],
