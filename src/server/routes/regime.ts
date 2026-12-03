@@ -1120,10 +1120,9 @@ async function fetchFresh(prev: RegimeCached | undefined): Promise<{ value: Regi
   put('stCliff', series.vixeqVix ? cliffSeries(series.vixeqVix).filter((p) => p.value === 1) : undefined);
 
   const fresh: RegimeBody = { series, unavailable, ohlc, secLag, secTrim, secFiled };
-  // 全成功才算 complete(降级结果只短暂缓存、不落盘,见 swrCache)。例外:SEC 那几条是季频、GPU 那几条(gpu 前缀)
-  // 是新接的 experimental 源(B300 允许缺、库还没跑过 job 时四条都缺)—— 两者都靠独立 job 逐日/逐季攒,
+  // 全成功才算 complete(降级结果只短暂缓存、不落盘,见 swrCache)。例外:SEC 那几条是季频,靠独立 job 逐季攒,
   // 从没跑过 job 的库里必然缺——不能让这类常态把整条路由的缓存永久关掉。
-  // 没配 key 时 EIA 那 14 条恒缺 —— 与 SEC/GPU 同属「必然缺」,不能让它把缓存永久关掉。
+  // 没配 key 时 EIA 那 14 条恒缺 —— 与 SEC 同属「必然缺」,不能让它把缓存永久关掉。
   // 配了 key 才缺则是真失败(网络/源结构变了),照旧挡住缓存等下次重试。
   const complete =
     shouldCache(unavailable, { hasEiaKey: Boolean(eiaKey), hasEstatKey: Boolean(estatKey) }) &&

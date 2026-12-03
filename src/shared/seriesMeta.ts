@@ -625,7 +625,7 @@ export const SERIES_META: Record<RegimeSeries, SeriesMeta> = {
   },
   weekendFlag: { ...daily('加密', '周末(周六 / 周日 = 1)'), weekends: true, hidden: true },
 
-  // ── AI 链(Computable GPU 租赁价,按 UTC 日聚合)
+  // ── AI 链(Ornn GPU 租赁成交价,每天美东 0 点结算)
   gpuH100: { ...daily('AI 链', 'GPU 租赁价 H100', '$/GPU·时', ['gpu', '算力']), weekends: true },
   gpuH200: { ...daily('AI 链', 'GPU 租赁价 H200', '$/GPU·时', ['gpu', '算力']), weekends: true },
   gpuB200: { ...daily('AI 链', 'GPU 租赁价 B200', '$/GPU·时', ['gpu', '算力']), weekends: true },

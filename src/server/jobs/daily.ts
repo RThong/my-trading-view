@@ -71,8 +71,8 @@ type RunDailyJobOpts = {
   jgbiUpdater?: (db: Database) => Promise<JgbiResult>;
   /** WSJ 市场日志(NYSE / NASDAQ 涨跌家数等)更新器(注入式;CLI 传 updateBreadth,测试省略以免联网)。 */
   breadthUpdater?: (db: Database) => Promise<BreadthResult>;
-  /** Computable GPU Index(H100/H200/B200/B300 算力租赁价)更新器(注入式;cryptoDaily 传 updateComputableGpu,测试省略以免联网)。 */
-  computableGpuUpdater?: (db: Database) => Promise<{ total: number; missing: string[]; errors: string[] }>;
+  /** Ornn GPU 租赁成交价(H100/H200/B200/B300)更新器(注入式;cryptoDaily 传 updateOrnnGpu,测试省略以免联网)。 */
+  ornnGpuUpdater?: (db: Database) => Promise<{ total: number; problems: string[] }>;
 };
 
 /** 包一次 job_run:开跑 → 按 fn 结果落终态;fn 抛异常记 failed。所有分组共用,免去 4 处重复 try/catch。 */
@@ -262,15 +262,13 @@ export async function runDailyJob(opts: RunDailyJobOpts): Promise<void> {
     });
   }
 
-  // computable_gpu 分组:CGI 算力租赁价(H100/H200/B200/B300)。B300 provider 最薄、允许缺(experimental),
-  // H100/H200/B200 缺任一才算 failed(当天后续触发点只重跑这一组,见 runPendingGroups)。
-  if (opts.computableGpuUpdater) {
-    await withJobRun(opts.db, 'computable_gpu', async () => {
-      const { total, missing, errors } = await opts.computableGpuUpdater!(opts.db);
-      // 有抓取报错就把原文带上 —— 断网和「源真的当天没发点」在这条消息里必须分得开。
-      const why = errors.length ? errors.join('; ') : '数据源可能变动(抓取没报错但今天没有新点)';
-      return missing.length
-        ? { status: 'failed', error: `核心 SKU 缺失:${missing.join(', ')} —— ${why}`, recordsWritten: total }
+  // ornn_gpu 分组:Ornn GPU 租赁成交价(H100/H200/B200/B300)。任一型号抓失败 / 没数据 / 停更即 failed,
+  // 原因逐型号写进 error(当天后续触发点只重跑这一组,见 runPendingGroups)。
+  if (opts.ornnGpuUpdater) {
+    await withJobRun(opts.db, 'ornn_gpu', async () => {
+      const { total, problems } = await opts.ornnGpuUpdater!(opts.db);
+      return problems.length
+        ? { status: 'failed', error: problems.join('; '), recordsWritten: total }
         : { status: 'success', recordsWritten: total };
     });
   }

@@ -8,16 +8,14 @@ export type OhlcBar = { time: string; open: number; high: number; low: number; c
  * 由**独立 job**写库、因此缓存命中时必须重读的序列(out 键 → market_series 的 symbol)。
  * 这些不像 FRED/CBOE 那样是请求时现拉的:进程内缓存看不到 cryptoDaily 等别的进程刚写进去的行,
  * 不重读的话,job 刚跑完最长还要等 TTL(6h)才在面板上出现。读库很便宜,不值得为它整体失效缓存。
- * GPU 这几条尤其要重读 —— 缓存条件专门放宽了「gpu 前缀缺失也缓存」(库没跑过 job 时四条必然缺、
- * B300 长期允许缺),两个改动合起来会把「GPU 不可用」这个状态缓存住并卡满 6h。
  */
 export const JOB_WRITTEN_SERIES = [
-  ['gpuH100', 'CGI_H100'],
-  ['gpuH200', 'CGI_H200'],
-  ['gpuB200', 'CGI_B200'],
-  ['gpuB300', 'CGI_B300'],
-  // ISM 十条(月频,daily 的 ism 分组写库)。**不进 gpu 那种「缺着也缓存」的豁免**:
-  // 回填过就恒有,缺了说明库没回填或 job 坏了 —— 那种状态不该被缓存 6 小时。
+  // GPU 四条(crypto 的 ornn_gpu 分组写库)与 ISM 一样:回填过就恒有,缺了说明库没回填或 job 坏了 —— 不豁免缓存。
+  ['gpuH100', 'ORNN_H100'],
+  ['gpuH200', 'ORNN_H200'],
+  ['gpuB200', 'ORNN_B200'],
+  ['gpuB300', 'ORNN_B300'],
+  // ISM 十条(月频,daily 的 ism 分组写库)。
   ['ismMfg', 'ISM_MFG_PMI'],
   ['ismSvc', 'ISM_SVC_PMI'],
   ['ismMfgPrices', 'ISM_MFG_PRICES'],
