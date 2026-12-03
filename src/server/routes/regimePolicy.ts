@@ -124,16 +124,13 @@ export function fillFromPrev(body: RegimeBody, prev: RegimeBody | undefined): Re
   };
 }
 
-/** 只有 gpu 这几条允许"缺着也缓存"(库没跑过 job 时必然缺、B300 长期允许缺)。 */
-export const GPU_KEY_PREFIX = 'gpu';
 /**
- * 这次结果算不算完整。**完整才长缓存(6h)+ 落盘**;降级结果只缓存 10 分钟就重试、不落盘(见 swrCache)。四类例外:
+ * 这次结果算不算完整。**完整才长缓存(6h)+ 落盘**;降级结果只缓存 10 分钟就重试、不落盘(见 swrCache)。三类例外:
  *  · `fund:` —— SEC 季频,靠独立 job 逐季攒,从没跑过 job 的库里必然缺。
- *  · `gpu`  —— 新接的 experimental 源,允许缺。
  *  · EIA 那 14 条(见 `EIA_SERIES`),**且仅当没配 key 时** —— 那是配置状态,不是失败。
  *  · e-Stat 那条(新核心核心 CPI),同样**仅当没配 ESTAT_APP_ID 时**。
  *
- * ⚠️ 第三条的「仅当」是要害:配了 key 还缺 = 网络挂了或源结构变了,属 transient,
+ * ⚠️ 第二条的「仅当」是要害:配了 key 还缺 = 网络挂了或源结构变了,属 transient,
  * 就该算不完整、10 分钟后重试。一律豁免的话会把降级结果缓存 6 小时、还写进盘上快照。
  * ⚠️ 反过来不豁免也不行:README 把 EIA key 写成可选项,缺 key 时这 14 条恒缺 →
  * `every` 恒 false → 永远不完整:每 10 分钟重拉一轮全套上游,快照也永远写不进盘。
@@ -145,7 +142,7 @@ export function shouldCache(
   // e-Stat 同理:没配 appId 时新核心核心 CPI 恒缺,是配置状态不是失败。
   const exempt = new Set<string>([...(hasEiaKey ? [] : EIA_SERIES), ...(hasEstatKey ? [] : ESTAT_SERIES)]);
 
-  return unavailable.every((n) => n.startsWith(FUND_KEY_PREFIX) || n.startsWith(GPU_KEY_PREFIX) || exempt.has(n));
+  return unavailable.every((n) => n.startsWith(FUND_KEY_PREFIX) || exempt.has(n));
 }
 
 /**

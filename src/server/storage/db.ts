@@ -3,7 +3,7 @@ import { readFileSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { DB_PATH } from '../config';
 
-const CURRENT_SCHEMA_VERSION = 5; // v5:sec_watermark 加 processed_filed(与 remote_filed 分工见 schema.sql)
+const CURRENT_SCHEMA_VERSION = 6; // v6:删 Computable GPU 数据(换成 Ornn)
 
 export function openDb(path: string = DB_PATH): Database {
   mkdirSync(dirname(path), { recursive: true });
@@ -53,6 +53,32 @@ function migrateSecProcessedFiled(db: Database): void {
   }
 }
 
+/**
+ * 迁移里有意删行一律走这里:删完把行数登记进 pruned 表。
+ * Actions 上传前的校验每张表只给 1% 余量,不登记的大删除会被当成坏库拦下,而且每轮都从旧库重来、永远传不上去。
+ * `where` 只能写代码里的字面量(会直接拼进 SQL)。
+ */
+// 版本号固定取 CURRENT_SCHEMA_VERSION、不让调用方传:手写的旧版本号不会被校验扣掉;
+// 已在当前版本的库上误调(不在迁移里)登记的版本也不大于下载时版本,校验照样拦。
+function pruneRows(db: Database, table: string, where: string, reason: string): void {
+  const { changes } = db.run(`DELETE FROM ${table} WHERE ${where}`);
+  if (changes) {
+    db.run('INSERT INTO pruned (version, tbl, n, reason, pruned_at) VALUES (?, ?, ?, ?, ?)', [
+      CURRENT_SCHEMA_VERSION,
+      table,
+      changes,
+      reason,
+      new Date().toISOString(),
+    ]);
+  }
+}
+
+// v6:GPU 租赁价 2026-12-03 从 Computable 换成 Ornn,攒的 CGI_* 整段删掉;job_run 里的旧组也删,否则状态灯一直挂着它。
+function dropComputableGpu(db: Database): void {
+  pruneRows(db, 'market_series', `series_id LIKE 'CGI\\_%' ESCAPE '\\'`, 'GPU 租赁价换源 Computable → Ornn');
+  pruneRows(db, 'job_run', `job_name = 'computable_gpu'`, 'GPU 租赁价换源 Computable → Ornn');
+}
+
 // 库当前 schema 版本;schema_version 表尚不存在(全新库)时按 0。
 function currentVersion(db: Database): number {
   const exists = db.query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_version'").get();
@@ -70,13 +96,17 @@ export function migrate(db: Database): void {
   db.exec(sql);
 
   // 一次性历史迁移:只在库版本落后时跑,别挂在每天的 daily job 上无条件重跑(迁移自身幂等,gate 只是省掉每日空转)。
+  // 包一个事务:删行、登记 pruned、升版本要么全成要么全不成。半途中断的话下一次删不到行也就不登记,上传校验会拦。
   if (prior < CURRENT_SCHEMA_VERSION) {
-    migrateOptionSource(db);
-    migrateSecProcessedFiled(db);
-    db.run('INSERT OR REPLACE INTO schema_version (version, applied_at) VALUES (?, ?)', [
-      CURRENT_SCHEMA_VERSION,
-      new Date().toISOString(),
-    ]);
+    db.transaction(() => {
+      migrateOptionSource(db);
+      migrateSecProcessedFiled(db);
+      dropComputableGpu(db);
+      db.run('INSERT OR REPLACE INTO schema_version (version, applied_at) VALUES (?, ?)', [
+        CURRENT_SCHEMA_VERSION,
+        new Date().toISOString(),
+      ]);
+    })();
   }
 }
 

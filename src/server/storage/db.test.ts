@@ -61,3 +61,33 @@ describe('migrate 的历史迁移 gate 在版本上,不每日重跑', () => {
     expect(getMarketSeries(db, 'VX2')).toHaveLength(1);
   });
 });
+
+describe('v6:删 Computable GPU 数据', () => {
+  test('从 v5 升上来:CGI_* 与 computable_gpu 的运行记录删掉,别的不动', () => {
+    const db = new Database(':memory:');
+    migrate(db);
+    db.run('DELETE FROM schema_version'); // 装作停在 v5
+    db.run("INSERT INTO schema_version (version, applied_at) VALUES (5, '2026-12-01')");
+    insertMarketSeries(db, [
+      { seriesId: 'CGI_H100', obsDate: '2026-12-01', value: 4.05 },
+      { seriesId: 'CGIX', obsDate: '2026-12-01', value: 1 }, // 只删 CGI_ 前缀,下划线不当通配
+      { seriesId: 'ORNN_H100', obsDate: '2026-12-01', value: 2.87 },
+    ]);
+    db.run("INSERT INTO job_run (job_name, started_at, status) VALUES ('computable_gpu', '2026-12-01', 'success')");
+
+    migrate(db);
+
+    expect(getMarketSeries(db, 'CGI_H100')).toEqual([]);
+    expect(getMarketSeries(db, 'CGIX')).toHaveLength(1);
+    expect(getMarketSeries(db, 'ORNN_H100')).toHaveLength(1);
+    expect(db.query("SELECT COUNT(*) AS n FROM job_run WHERE job_name = 'computable_gpu'").get()).toEqual({ n: 0 });
+    // 删除量登记进 pruned,Actions 上传前的行数校验靠它放行
+    expect(db.query('SELECT version, tbl, n FROM pruned ORDER BY tbl').all()).toEqual([
+      { version: 6, tbl: 'job_run', n: 1 },
+      { version: 6, tbl: 'market_series', n: 1 },
+    ]);
+
+    migrate(db); // 已在 v6:不重跑,也不重复登记
+    expect(db.query('SELECT COUNT(*) AS n FROM pruned').get()).toEqual({ n: 2 });
+  });
+});

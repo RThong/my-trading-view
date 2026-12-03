@@ -40,9 +40,9 @@ test('nearMinusFar:任一腿为空 → 空结果', () => {
 
 // ── 缓存命中路径必须重读「独立 job 写库」的序列 ─────────────────────────────
 //
-// 这条是实际踩过的:GPU 四条由 cryptoDaily 的 computable_gpu 分组写库,而缓存条件又专门放宽了
-// 「gpu 前缀缺失也缓存」(库没跑过 job 时必然缺、B300 长期允许缺)。两个改动各自合理,合起来
-// 把「GPU 不可用」这个状态缓存住并卡满 TTL(6h)—— job 跑完了面板还说不可用。
+// 这条是实际踩过的:GPU 四条由 cryptoDaily 的独立 job 写库,当时缓存条件又放宽了「gpu 缺失也缓存」,
+// 合起来把「GPU 不可用」这个状态缓存住并卡满 TTL(6h)—— job 跑完了面板还说不可用。
+// (那个豁免 2026-12-03 换 Ornn 时已删。)
 //
 // 结构上的修法是让主路径与缓存命中路径共用同一份 JOB_WRITTEN_SERIES。下面锁的是**剩下那个
 // 会静默出错的点**:缓存命中时要把旧的 unavailable 条目剔掉再塞新的,剔除若按 'gpu' 前缀做,
@@ -51,7 +51,6 @@ import { Database } from 'bun:sqlite';
 import { migrate } from '../storage/db';
 import { readDbBacked } from './regimeDb';
 import {
-  GPU_KEY_PREFIX,
   shouldCache,
   EIA_SERIES,
   ESTAT_SERIES,
@@ -69,13 +68,6 @@ test('JOB_WRITTEN_SERIES:out 键唯一、symbol 唯一', () => {
 
   expect(new Set(outs).size).toBe(outs.length);
   expect(new Set(syms).size).toBe(syms.length);
-});
-
-test('允许「缺着也缓存」的只有 gpu 那几条,别把别的也放宽', () => {
-  const lenient = JOB_WRITTEN_SERIES.map(([out]) => out).filter((out) => out.startsWith(GPU_KEY_PREFIX));
-
-  // vix/vxn 不在其中:它们缺失说明库是空的或 daily job 从没成功过,那种状态不该被缓存住。
-  expect(lenient).toEqual(['gpuH100', 'gpuH200', 'gpuB200', 'gpuB300']);
 });
 
 // 缓存命中时要按 key 剔掉旧的 unavailable 条目、再塞新读到的。DB_BACKED_KEYS 漏一个,
@@ -107,8 +99,10 @@ test('shouldCache:全成功 → 缓存', () => {
   expect(ok([], true)).toBe(true);
 });
 
-test('shouldCache:SEC / GPU 缺席是常态,不挡缓存', () => {
-  expect(ok(['fund:NVDA:fcf', 'gpuB300'], true)).toBe(true);
+test('shouldCache:SEC 缺席是常态,不挡缓存;独立 job 写的其它序列(GPU / ISM)缺了要挡', () => {
+  expect(ok(['fund:NVDA:fcf'], true)).toBe(true);
+  expect(ok(['gpuB300'], true)).toBe(false);
+  expect(ok(['ismMfg'], true)).toBe(false);
 });
 
 test('shouldCache:没配 EIA key 时那 14 条恒缺,必须豁免 —— 否则缓存永久关不上', () => {

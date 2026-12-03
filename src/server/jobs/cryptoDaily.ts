@@ -11,7 +11,7 @@ import { openDb, migrate } from '../storage/db';
 import { runPendingGroups, type GroupTable } from './daily';
 import { DERIBIT_UNDERLYINGS } from '../config';
 import { defaultDeribitOptionsClient } from '../fetchers/deribitOptions';
-import { updateComputableGpu } from './computableGpuSnapshot';
+import { updateOrnnGpu } from './ornnGpuSnapshot';
 import { archiveRuns, syncArchive } from '../fetchers/snapshotArchive';
 
 /**
@@ -39,7 +39,7 @@ const CRYPTO_GROUPS: GroupTable = {
       archiveRuns: () => archiveRuns(),
     };
   },
-  computable_gpu: () => ({ computableGpuUpdater: updateComputableGpu }),
+  ornn_gpu: () => ({ ornnGpuUpdater: updateOrnnGpu }),
 };
 
 if (import.meta.main) {

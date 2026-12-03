@@ -116,3 +116,14 @@ CREATE TABLE IF NOT EXISTS sec_watermark (
     processed_filed TEXT,             -- 已处理完的申报日;NULL = 还没处理过任何一份
     checked_at      TEXT NOT NULL
 );
+
+-- 迁移有意删行的登记(storage/db.ts 的 pruneRows)。Actions 上传前的校验(market-snapshots db/check.ts)要求每张表
+-- 不比下载时少超过 1%,换源 / 清旧序列这类大删除会被当成坏库拦下、库从此传不上去;
+-- 校验会把「这一轮新跑的迁移」登记的删除量扣掉。只增不删。
+CREATE TABLE IF NOT EXISTS pruned (
+    version     INTEGER NOT NULL,   -- 哪个 schema 版本的迁移删的
+    tbl         TEXT    NOT NULL,
+    n           INTEGER NOT NULL,   -- 删了多少行
+    reason      TEXT    NOT NULL,
+    pruned_at   TEXT    NOT NULL
+);

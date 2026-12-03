@@ -231,9 +231,9 @@ describe('staleFreshnessProbes', () => {
 // 守卫按组判:一组失败只重跑它自己,已成功的组(尤其期权快照)不被后续触发点覆盖。
 describe('按组的成功即止守卫', () => {
   test('pendingGroups:剔掉今天已成功的;force 的不论成败都跑', () => {
-    const groups = ['options', 'vx_term_structure', 'computable_gpu'];
+    const groups = ['options', 'vx_term_structure', 'ornn_gpu'];
     expect(pendingGroups(groups, [])).toEqual(groups);
-    expect(pendingGroups(groups, ['options', 'vx_term_structure'])).toEqual(['computable_gpu']);
+    expect(pendingGroups(groups, ['options', 'vx_term_structure'])).toEqual(['ornn_gpu']);
     expect(pendingGroups(groups, groups)).toEqual([]);
     expect(pendingGroups(groups, groups, ['vx_term_structure'])).toEqual(['vx_term_structure']);
   });
@@ -256,19 +256,19 @@ describe('按组的成功即止守卫', () => {
           return { total: 1 };
         },
       }),
-      computable_gpu: () => ({
-        computableGpuUpdater: async () => {
+      ornn_gpu: () => ({
+        ornnGpuUpdater: async () => {
           calls.push('gpu');
-          return gpuUp ? { total: 1, missing: [], errors: [] } : { total: 0, missing: ['H100'], errors: ['503'] };
+          return gpuUp ? { total: 1, problems: [] } : { total: 0, problems: ['H100: 抓取报错 503'] };
         },
       }),
     };
 
-    expect(await runPendingGroups(db, table)).toEqual(['vx_term_structure', 'computable_gpu']);
+    expect(await runPendingGroups(db, table)).toEqual(['vx_term_structure', 'ornn_gpu']);
     expect(calls).toEqual(['vx', 'gpu']);
 
     gpuUp = true;
-    expect(await runPendingGroups(db, table)).toEqual(['computable_gpu']);
+    expect(await runPendingGroups(db, table)).toEqual(['ornn_gpu']);
     expect(calls).toEqual(['vx', 'gpu', 'gpu']);
 
     expect(await runPendingGroups(db, table)).toEqual([]);
