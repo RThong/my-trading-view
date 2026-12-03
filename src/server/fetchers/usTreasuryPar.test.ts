@@ -51,10 +51,10 @@ describe('parseTreasuryPar', () => {
   });
 });
 
-// 注入 fetch:按 URL 里的年份回 CSV。csvByYear 指定的年份回指定内容,failYears 回 500,
-// 其余年份回 defaultCsv(year)(每年一行占位数据 —— 往年空表现在算失败,见 fetchCurve)。
+// 注入 fetch:按 URL 里的文件名(年份 / 合并文件的「1990-2023」)回 CSV。csvByYear 指定的回指定内容,failYears 回 500,
+// 其余回 defaultCsv(文件名)(每文件一行占位数据 —— 往年空表现在算失败,见 fetchCurve)。
 function yearOf(url: string) {
-  return url.match(/daily-treasury-rates\.csv\/(\d{4})\//)?.[1] ?? '';
+  return url.match(/-rates-(\d{4}(?:-\d{4})?)\.csv$/)?.[1] ?? '';
 }
 function fakeFetch(
   defaultCsv: (year: string) => string,
@@ -71,8 +71,11 @@ function fakeFetch(
 }
 
 // 占位值取 1 / 9,断言时据此滤掉,只看测试指定的那几行
-function nominalRow(year: string) {
-  return `${CSV_OLD.split('\n')[0]}\n01/02/${year},${Array(12).fill(1).join(',')}`;
+// 合并文件(如 1990-2023)每年各给一行
+function nominalRow(file: string) {
+  const [from, to = from] = file.split('-').map(Number);
+  const rows = Array.from({ length: to - from + 1 }, (_, i) => `01/02/${from + i},${Array(12).fill(1).join(',')}`);
+  return [CSV_OLD.split('\n')[0], ...rows].join('\n');
 }
 
 // 验「跨年合并后按日期升序」(源 CSV 本身是倒序)+「任一年失败即整体抛」(不让缺段结果冒充齐全)。
@@ -80,15 +83,23 @@ describe('fetchTreasuryCurve(年度聚合 / 失败)', () => {
   const fake = (csvByYear: Record<string, string> = {}, failYears: string[] = []) =>
     fakeFetch(nominalRow, csvByYear, failYears);
 
-  it('startYear 决定从哪年拉起(长历史版 1990),每年各请求一次', async () => {
+  it('2023 及以前取合并文件、2024 起逐年;截掉 startYear 之前的', async () => {
     const asked: string[] = [];
     const counting = (url: string) => {
       asked.push(yearOf(url));
       return fake()(url);
     };
-    const out = await fetchTreasuryCurve(counting, new Date('2026-10-30T00:00:00Z'), 1990);
-    expect(asked.toSorted()).toEqual(Array.from({ length: 37 }, (_, i) => String(1990 + i)));
-    expect(out['10Y'][0].date).toBe('1990-01-02');
+    const long = await fetchTreasuryCurve(counting, new Date('2026-10-30T00:00:00Z'), 1990);
+    expect(asked.toSorted()).toEqual(['1990-2023', '2024', '2025', '2026']);
+    expect(long['10Y'][0].date).toBe('1990-01-02');
+
+    const out = await fetchTreasuryCurve(fake(), new Date('2026-10-30T00:00:00Z'), 2018);
+    expect(out['10Y'][0].date).toBe('2018-01-02');
+  });
+
+  it('合并文件的小写表头(「1 mo」「10 yr」)照样认', () => {
+    const out = parseTreasuryPar('date,1 mo,10 yr\n12/29/2023,5.6,3.88');
+    expect(out).toEqual({ '1M': [{ date: '2023-12-29', value: 5.6 }], '10Y': [{ date: '2023-12-29', value: 3.88 }] });
   });
 
   it('往年文件进程内缓存:第二轮只拉今年;1 月上半月去年也重拉', async () => {
@@ -113,7 +124,7 @@ describe('fetchTreasuryCurve(年度聚合 / 失败)', () => {
   });
 
   it('各年合并且按日期升序', async () => {
-    const out = await fetchTreasuryCurve(fake({ '2018': CSV_OLD, '2026': CSV_NEW }));
+    const out = await fetchTreasuryCurve(fake({ '1990-2023': CSV_OLD, '2026': CSV_NEW }));
     const dates = out['10Y'].map((p) => p.date);
 
     // 2018(1 天)+ 2026(2 天)跨年合并且升序 —— 源 CSV 内是倒序,故这里能证明排过
@@ -130,7 +141,7 @@ describe('fetchTreasuryCurve(年度聚合 / 失败)', () => {
   });
 
   it('往年 200 + 空 body → 整体抛', async () => {
-    await expect(fetchTreasuryCurve(fake({ '2019': '' }))).rejects.toThrow('UST 2019');
+    await expect(fetchTreasuryCurve(fake({ '2025': '' }))).rejects.toThrow('UST 2025');
   });
 
   it('1 月上旬今年 200 + 空 body(尚无交易日)→ 正常,只是今年没有点', async () => {
@@ -140,6 +151,13 @@ describe('fetchTreasuryCurve(年度聚合 / 失败)', () => {
     expect(out['10Y'].length).toBeGreaterThan(0);
   });
 
+  it('1 月上旬今年文件还没有(404)→ 正常', async () => {
+    const missing = (url: string) =>
+      yearOf(url) === '2027' ? (Promise.resolve(new Response('', { status: 404 })) as Promise<Response>) : fake()(url);
+    const out = await fetchTreasuryCurve(missing, new Date('2027-01-05T00:00:00Z'));
+    expect(out['10Y'].some((p) => p.date.startsWith('2027'))).toBe(false);
+  });
+
   it('1 月上旬以外今年 200 + 空 body → 整体抛(年中抖一下不能丢掉今年整段)', async () => {
     await expect(fetchTreasuryCurve(fake({ '2027': '' }), new Date('2027-03-02T00:00:00Z'))).rejects.toThrow(
       'UST 2027',
@@ -147,23 +165,23 @@ describe('fetchTreasuryCurve(年度聚合 / 失败)', () => {
   });
 
   it('HTML 错误页(一档都解析不出)→ 整体抛', async () => {
-    await expect(fetchTreasuryCurve(fake({ '2020': '<html>maintenance</html>' }))).rejects.toThrow('UST 2020: 无数据');
+    await expect(fetchTreasuryCurve(fake({ '2024': '<html>maintenance</html>' }))).rejects.toThrow('UST 2024: 无数据');
   });
 
   it('单档表头改名 → 只缺那一档,不拖垮整条曲线', async () => {
-    const renamed = `${CSV_OLD.split('\n')[0].replace('"1 Mo"', '"1 Month"')}\n01/02/2020,${Array(12).fill(1).join(',')}`;
-    const out = await fetchTreasuryCurve(fake({ '2020': renamed }));
+    const renamed = `${CSV_OLD.split('\n')[0].replace('"1 Mo"', '"1 Month"')}\n01/02/2024,${Array(12).fill(1).join(',')}`;
+    const out = await fetchTreasuryCurve(fake({ '2024': renamed }));
 
-    expect(out['1M'].some((p) => p.date.startsWith('2020'))).toBe(false);
-    expect(out['10Y'].some((p) => p.date.startsWith('2020'))).toBe(true);
+    expect(out['1M'].some((p) => p.date.startsWith('2024'))).toBe(false);
+    expect(out['10Y'].some((p) => p.date.startsWith('2024'))).toBe(true);
   });
 });
 
 describe('fetchTreasuryRealCurve(TIPS 实际收益率)', () => {
-  const realRow = (year: string) => `${CSV_REAL.split('\n')[0]}\n01/02/${year},9,9,9,9,9`;
+  const realRow = (file: string) => `${CSV_REAL.split('\n')[0]}\n01/02/${file.slice(-4)},9,9,9,9,9`;
   // 非 real 表的请求回 500:证明拉的是 real 表
   const fake = (url: string) =>
-    url.includes('type=daily_treasury_real_yield_curve&')
+    url.includes('/par-real-yield-curve-rates-')
       ? fakeFetch(realRow, { '2026': CSV_REAL })(url)
       : (Promise.resolve(new Response('nope', { status: 500 })) as Promise<Response>);
 
