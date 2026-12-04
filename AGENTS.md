@@ -4,7 +4,7 @@
 不要引入 Python 工具链。EOD 天级数据,看板本地单机跑,SQLite 单文件 `data/mtv.db`。
 
 **库只由 GitHub Actions 写**(2026-12-02 起,私有仓库 `market-snapshots` 的 `db.yml`,存它的 `db` Release;见 `docs/db-on-github.md`)。
-本机的 `data/mtv.db` 是下载来的副本(`scripts/pull-db.sh`,launchd `com.mtv.pull` 每小时 + `bun run dev` 启动时):**本机跑 job / `--backfill` 只写本机副本,
+本机的 `data/mtv.db` 是下载来的副本(`scripts/pull-db.sh`,launchd `com.mtv.pull` 每小时 + `bun run dev` 启动时;公司那台不装 launchd、只在 dev 启动时拉):**本机跑 job / `--backfill` 只写本机副本,
 最多一小时后被下一次 pull 盖掉**,只适合调试。下文各源的回填命令(`--backfill` 等)要在 Actions 上跑 —— `db.yml` 的 `jobs` 输入目前只认 daily / crypto / sec,
 真要回填时再给它加入口。
 
@@ -278,6 +278,6 @@ SPY 的 25Δ 改走 CBOE VIX 分解后**可以回填**(2022-09 起,见取数总�
   - `RThong/market-snapshots`(**私有**):存 CBOE 期权链 / ICE CDS / MOVE / WSJ / Deribit 的原始快照(`data` 分支)、整份库(`db` Release,含授权数据)、Actions 日志也会打印抓到的数据 —— 公开就等于转发别人的数据(详见 `docs/db-on-github.md`)。
     副作用:GitHub 自带定时在私有仓库不触发或晚约 5 小时,只能靠 cron-job.org 调 `workflow_dispatch`。
   - `RThong/market-breadth-data`(**公开**,2026-12-02 建,本地 `~/Desktop/workspace/project/market-breadth-data`):无幸存者偏差的指数宽度数据集(标普 500 / 纳指 100 宽度、标普按行业拆分、成分历史),只发自算的家数 / 占比与成分名单,不存任何价格,所以能公开。
-    触发:**cron-job.org 每周一~五 22:30 UTC 调 `daily.yml` 的 `workflow_dispatch`**(2026-12-03 起;专用 fine-grained token 只授权本仓库 Actions 读写,⚠️ **2027-11-16 到期**,比 `market-snapshots` 那个早一天,到期前续好换进任务的 `Authorization` 头)。GitHub 自带定时(22:30 / 01:30 UTC)一次都没触发过(`event=schedule` 为 0,与社区 2026-11 起多例同症,无官方修法),留在 `daily.yml` 当备用。只设一个点:每轮重算最近 5 个交易日,漏一天下一轮自动补。
+    触发:**cron-job.org 每周一~五 22:30 UTC 调 `daily.yml` 的 `workflow_dispatch`**(2026-12-03 起;专用 fine-grained token 只授权本仓库 Actions 读写,⚠️ **2027-11-16 到期**,比 `market-snapshots` 那个早一天,到期前续好换进任务的 `Authorization` 头)。GitHub 自带定时(22:30 / 01:30 UTC)基本不触发(建仓到 12-03 只在 12-03 21:38 UTC 跑过一次,时刻对不上任一定时点;与社区 2026-11 起多例同症,无官方修法),留在 `daily.yml` 当备用,和 cron-job.org 那轮撞上也无害(每轮都是重算)。cron-job.org 首轮 12-03 22:30 UTC 成功,12-02 / 12-03 都已入数据。只设一个点:每轮重算最近 5 个交易日,漏一天下一轮自动补。
     **待验证**:12-21 前后两个指数的季度调整是成分同步第一次碰上真实变动,看 `data/membership/` 的提交里生效日期与新成分的行业。
     本项目已接入(2026-12-02,只注册序列、没上固定面板):读时现拉它的 JSON,见取数总览「market-breadth-data」行。
