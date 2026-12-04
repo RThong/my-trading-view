@@ -221,7 +221,13 @@ async function fetchFresh(prev: RegimeCached | undefined): Promise<{ value: Regi
     // 2026-11-30 月末大头是 MBS 抵押,全口径 41.7B、RPONTSYD 只 8.2B。
     rpo: fredSeries('RPONTTLD', FROM_SOURCE),
     sofr: fredSeries('SOFR'),
-    iorb: fredSeries('IORB'),
+    // IORB 2021-07-29 才有,之前同一个利率叫 IOER(超额准备金利率,合并改名、接缝处同值)→ 接在前面,
+    // 流动性边际的 G 才能覆盖 2019 年回购危机。IOER 拉失败整条算失败(沿用上一份、10 分钟后重试),
+    // 别吞掉只丢旧段:那样会当完整结果缓存 6h,G 起点悄悄退回 2022-07
+    iorb: Promise.all([fredSeries('IOER'), fredSeries('IORB')]).then(([ioer, iorb]) => [
+      ...ioer.filter((p) => p.date < (iorb[0]?.date ?? '')),
+      ...iorb,
+    ]),
     // FRED 只留 3 年:长历史在库里(daily 的 credit_spread 组镜像),在下方 db 段合并,同 MOVE
     hyOas: fredSeries('BAMLH0A0HYM2'),
     // dgs10 / dgs2 改走财政部 par yield 直发源(当天出,FRED DGS 慢 1-2 天),见下方 ustP。

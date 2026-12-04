@@ -6,6 +6,7 @@
 import { ATTACK_DEFENSE } from './attackDefense';
 import { BB } from './bb';
 import { EMA, YEAR_EMA } from './ema';
+import { LIQ_G, LIQ_NET, LIQ_P, LIQ_Q } from './liquidityMarginal';
 import { MACD } from './macd';
 import { ROTATION_PHASE } from './rotationPhase';
 import { RSI } from './rsi';
@@ -24,11 +25,22 @@ export type {
   PlotSpec,
 } from './types';
 
-export type IndicatorId = 'ema' | 'bb' | 'macd' | 'rsi' | 'volume' | 'attackDefense' | 'rotationPhase';
+export type IndicatorId =
+  | 'ema'
+  | 'bb'
+  | 'macd'
+  | 'rsi'
+  | 'volume'
+  | 'attackDefense'
+  | 'rotationPhase'
+  | 'liqQ'
+  | 'liqG'
+  | 'liqP'
+  | 'liqNet';
 /**
  * 编辑器「加指标」菜单列的(JSON 校验认 INDICATORS 的全部键)。攻防不进:快线按均线 ×(1 ± 带宽)判、ZigZag 按百分比反转,
  * 都要比值为正;对穿 0 的线(VRP、利差)加会出假信号。轮动阶段也不进:规则围着 QQQ / VIX / HY 写死,加在别的线上没意义。
- * 两个都只在固定面板用,「在编辑器中打开」后照样能改参数
+ * 流动性边际三维(liqQ / liqG / liqP / liqNet)同理,腿和规则都写死。都只在固定面板用,「在编辑器中打开」后照样能改参数
  */
 export const INDICATOR_IDS: readonly IndicatorId[] = ['ema', 'bb', 'macd', 'rsi', 'volume'];
 
@@ -39,6 +51,10 @@ export const INDICATORS: Record<Exclude<IndicatorId, 'volume'>, CloseDef> & Reco
   rsi: RSI,
   attackDefense: ATTACK_DEFENSE,
   rotationPhase: ROTATION_PHASE,
+  liqQ: LIQ_Q,
+  liqG: LIQ_G,
+  liqP: LIQ_P,
+  liqNet: LIQ_NET,
   volume: VOLUME,
 };
 
